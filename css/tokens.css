@@ -25,6 +25,23 @@
   --flame: #f5b13d;
   --flame-core: #fff3cc;
   --card-shadow: 0 18px 40px -22px rgb(23 61 48 / .45);
+  --ink-faint: rgb(23 61 48 / .38);
+  --line-strong: rgb(23 61 48 / .26);
+  --touch-hover: #184a37;
+  --touch-press: #123a2b;
+  --touch-ink: #1f5a43;
+  --touch-soft: rgb(31 90 67 / .08);
+  --touch-disabled: rgb(23 61 48 / .12);
+  --focus-ring: #b08d3c;
+  --scrim: rgb(13 31 24 / .34);
+  --surface-overlay: #f8f6f0;
+  --shadow-float: 0 12px 28px -12px rgb(23 61 48 / .5);
+  --shadow-soft: 0 6px 14px -10px rgb(23 61 48 / .45);
+  --paper: #fffdf7;
+  --paper-rule: rgb(23 61 48 / .07);
+  --layer-raised: 10; --layer-sticky: 20; --layer-overlay: 40; --layer-toast: 50;
+  --motion-press: 90ms; --motion-unfold: 240ms; --motion-spatial: 380ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
 
   /* Schrift */
   --font-body: 'Jost', system-ui, sans-serif;
@@ -70,6 +87,21 @@
     --glow: #ffd77a;
     --ice: #9cc8f0;
     --card-shadow: 0 18px 44px -14px rgb(0 0 0 / .7);
+    --ink-faint: rgb(238 240 230 / .36);
+    --line-strong: rgb(238 240 230 / .3);
+    --touch-hover: #e0c274;
+    --touch-press: #ecd08a;
+    --touch-ink: #d4b25e;
+    --touch-soft: rgb(212 178 94 / .1);
+  --touch-disabled: rgb(238 240 230 / .12);
+    --touch-disabled: rgb(238 240 230 / .12);
+    --focus-ring: #ffd77a;
+    --scrim: rgb(0 0 0 / .52);
+    --surface-overlay: #12291f;
+    --shadow-float: 0 12px 30px -10px rgb(0 0 0 / .75);
+    --shadow-soft: 0 6px 16px -10px rgb(0 0 0 / .7);
+    --paper: rgb(30 62 49 / .78);
+    --paper-rule: rgb(238 240 230 / .06);
   }
 }
 
@@ -92,6 +124,19 @@
   --glow: #ffd77a;
   --ice: #9cc8f0;
   --card-shadow: 0 18px 44px -14px rgb(0 0 0 / .7);
+  --ink-faint: rgb(238 240 230 / .36);
+  --line-strong: rgb(238 240 230 / .3);
+  --touch-hover: #e0c274;
+  --touch-press: #ecd08a;
+  --touch-ink: #d4b25e;
+  --touch-soft: rgb(212 178 94 / .1);
+  --focus-ring: #ffd77a;
+  --scrim: rgb(0 0 0 / .52);
+  --surface-overlay: #12291f;
+  --shadow-float: 0 12px 30px -10px rgb(0 0 0 / .75);
+  --shadow-soft: 0 6px 16px -10px rgb(0 0 0 / .7);
+  --paper: rgb(30 62 49 / .78);
+  --paper-rule: rgb(238 240 230 / .06);
 }
 
 :root[data-theme=light] { color-scheme: light; }

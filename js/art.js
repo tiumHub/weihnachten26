@@ -191,7 +191,8 @@ export function symbolSVG(value, size = 44) {
 // ================= Joker (Referenz Runde 5: HTML + CSS, Stempel Runde 4) =================
 /** Joker-Karte als HTML. size 44 = Hand (Standard), 88 = gross; skaliert über font-size/width via CSS-Klasse. */
 export function jokerSVG(size = 44) {
-  return `<span class="joker${size >= 70 ? " big" : ""}" aria-hidden="true"><span>VETO</span></span>`;
+  const w = Math.round(size), h = Math.round(size * 1.4), f = (size * .24).toFixed(1);
+  return `<span class="joker${size >= 70 ? " big" : ""}" style="width:${w}px;height:${h}px" aria-hidden="true"><span style="font-size:${f}px">VETO</span></span>`;
 }
 /** Kleiner Joker, der auf einer Karte oder Zeile landet (animiert mit @keyframes land). */
 export function stampHTML() {

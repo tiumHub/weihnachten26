@@ -1,4 +1,5 @@
-// Weihnachtstool 2026: Oberfläche. Struktur: 3_synthese.md, Gestaltung: design/profile.md.
+// Weihnachtstool 2026: Oberfläche.
+// Struktur: 3_synthese.md · Gestaltung: design/profile.md, Referenz design/stil_runde3–6.html („Festlich klar“).
 import { PERSONS, PERSON_IDS, personName, MEALS, meal, mealsOf, DAYS, FIXED } from './config.js';
 import * as L from './logic.js';
 import { treeSVG, symbolSVG, jokerSVG, stampHTML, snowHTML, icon } from './art.js';
@@ -15,17 +16,18 @@ const S = {
   me: localStorage.getItem('wn.me'),
   admin: localStorage.getItem('wn.admin') === '1',
   data: { ideas: [], votes: {}, closed: {} }, ready: false,
-  hidden: new Set(),          // gelöscht, Rückgängig läuft noch
-  pick: null,                 // Namenswahl: angetippter Name
-  menu: false,                // Personen-Menü offen
-  ask: null,                  // Veto-Erklärung offen für idea-id
-  open: null,                 // Stimmen: aufgeklappte Zeile
-  add: null,                  // + Idee: {type, dest}
-  busy: false,                // Karte fliegt gerade
-  pop: null,                  // Kugel, die einmal pulsiert
-  covered: null,              // war das Ergebnis zuletzt verdeckt?
-  toast: null,
+  hidden: new Set(),   // gelöscht, Rückgängig läuft noch
+  pick: null,          // Namenswahl
+  menu: false,         // Personen-Menü
+  ask: null,           // Veto-Erklärung (idea-id) oder 'none' / 'none:<id>'
+  open: null,          // Stimmen: aufgeklappte Zeile
+  add: null,           // + Idee: {type, dest, name}
+  busy: false,         // Karte fliegt
+  pop: null,           // Kugel, die einmal pulsiert
+  covered: null,       // war das Ergebnis zuletzt verdeckt?
+  field: null,         // zuletzt gezoomtes Feld (für den Rückweg)
 };
+const undoStack = [];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = s => document.querySelector(s);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -38,36 +40,42 @@ const free = () => Math.max(0, L.freeVetos(S.me, ideas(), V()));
 const myMeals = () => (S.admin ? MEALS : mealsOf(S.me));
 const isClosed = m => !!S.data.closed[m];
 const canDel = i => L.canDelete(i, V(), db.uid, S.admin);
-const byId = id => S.data.ideas.find(i => i.id === id);
 
-const slotName = s => t(s);
-const mealLabel = (m, hint = true) => `${t('date', m.day)} ${slotName(m.slot)}${hint && m.hint ? ' · ' + tx(m.hint) : ''}`;
-const forLabel = i => i.type === 'act'
-  ? `${icon('straw', 14)}${t('actRange')}`
-  : `${icon('plate', 14)}${esc(i.meals.map(id => mealLabel(meal(id))).join(' / '))}`;
-const nameSize = n => (n.length <= 22 ? 30 : n.length <= 40 ? 24 : 20);
-const bar = s => `<span class="bar"><i style="width:${Math.round(Math.max(0, s.score) / 2 * 100)}%"></i></span>`;
+const mealLabel = m => `${t('date', m.day)} ${t(m.slot)}`;
+const nameClass = n => (n.length > 30 ? ' xlong' : n.length > 14 ? ' long' : '');
 const strength = s => (s.rated < 6 ? 'matt' : 'lit');
+const bar = s => `<span class="bar" aria-hidden="true"><i style="width:${Math.round(Math.max(0, s.score) / 2 * 100)}%"></i></span>`;
+const sym = (v, size) => `<span class="ic">${symbolSVG(v, size)}</span>`;
 
-// Region nur neu schreiben, wenn sich etwas geändert hat (Animationen laufen weiter).
+// Region nur neu schreiben, wenn sich etwas geändert hat (laufende Animationen bleiben).
 const last = new WeakMap();
 function put(el, html) { if (el && last.get(el) !== html) { last.set(el, html); el.innerHTML = html; } }
 
-// ---------- Navigation (Zoom-Ebenen mit Zurück-Taste des Handys) ----------
+// ---------- Navigation: Zoom-Ebenen, Zurück-Taste des Handys ----------
 let depth = 0;
-const route = () => { const [v, a] = decodeURIComponent(location.hash.slice(1)).split(':'); return { v: v || 'home', a }; };
-function go(h) { depth++; location.hash = h; }
-function back() { if (depth > 0) { depth--; history.back(); } else { history.replaceState(null, '', location.pathname + location.search); render(); } }
-let lastV = route().v;
-addEventListener('hashchange', () => {
-  S.open = null; S.ask = null; S.menu = false; render();
-  const v = route().v; if ((v === 'f') !== (lastV === 'f') && (v === 'home' || lastV === 'home')) {} else scrollTo(0, 0);
-  lastV = v;
+let prev = route();
+function route() { const [v, a] = decodeURIComponent(location.hash.slice(1)).split(':'); return { v: v || 'home', a }; }
+function nav(h, replace) {
+  const url = location.pathname + location.search + (h ? '#' + h : '');
+  if (replace) history.replaceState({ d: depth }, '', url); else history.pushState({ d: ++depth }, '', url);
+  onRoute();
+}
+function back() { if (depth > 0) history.back(); else nav('', true); }
+addEventListener('popstate', e => {
+  if (S.add) { S.add = null; renderSheet(); return; }
+  depth = e.state?.d ?? 0;
+  onRoute();
 });
-addEventListener('popstate', () => { if (S.add && !history.state?.sheet) { S.add = null; renderSheet(); } });
-addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (S.add) history.back(); else if (route().v !== 'home') back(); }
-});
+function onRoute() {
+  const r = route();
+  const zoomMove = (prev.v === 'f') !== (r.v === 'f') && [prev.v, r.v].every(v => v === 'f' || v === 'home');
+  const pageMove = prev.v !== r.v && !zoomMove;
+  S.open = null; S.ask = null; S.menu = false;
+  prev = r;
+  if (zoomMove && document.startViewTransition && !reduced) document.startViewTransition(() => render());
+  else render();
+  if (pageMove) { scrollTo(0, 0); $('#app').focus({ preventScroll: true }); }
+}
 
 // ---------- Baum ----------
 function treeHTML(width) {
@@ -80,45 +88,49 @@ function treeHTML(width) {
 }
 
 // ---------- Seiten ----------
+let current = null;
 function render() {
   document.body.classList.toggle('loading', !S.ready);
   if (!S.me) return renderWho();
   const r = route();
-  if (r.v === 'votes') return page('votes', renderVotes);
-  if (r.v === 'kitchen' && myMeals().length) return page('kitchen', () => renderKitchen(r.a));
-  page('home', () => renderHome(r));
+  let page = 'home';
+  if (r.v === 'votes') page = 'votes';
+  else if (r.v === 'kitchen' && myMeals().length) page = 'kitchen';
+  if (current !== page) { current = page; last.delete($('#app')); }
+  if (page === 'votes') renderVotes();
+  else if (page === 'kitchen') renderKitchen(r.a);
+  else renderHome(r);
+  renderFab(page);
 }
-let current = null;
-function page(name, fn) {
-  if (current !== name) { current = name; last.delete($('#app')); }
-  fn();
-}
+
+const langSwitch = () => `<div class="lang">${['de', 'fr'].map(l => `<button class="${l === lang ? 'on' : ''}" data-a="lang" data-v="${l}" aria-pressed="${l === lang}">${l.toUpperCase()}</button>`).join('')}</div>`;
 
 function renderWho() {
   current = 'who';
   put($('#app'), `<main class="who-page">
     <div class="tree-big">${treeHTML(150)}</div>
     <h1>${t('who')}</h1>
-    <div class="names">${PERSONS.map(p => `<button class="opt big${S.pick === p.id ? ' on' : ''}" data-a="pick" data-v="${p.id}">${esc(p.name)}</button>`).join('')}</div>
-    ${S.pick ? `<button class="pill primary" data-a="iam">${esc(t('go', personName(S.pick)))}</button>` : '<div class="primary-space"></div>'}
+    <div class="names">${PERSONS.map(p => `<button class="opt big${S.pick === p.id ? ' on' : ''}" data-a="pick" data-v="${p.id}" aria-pressed="${S.pick === p.id}">${esc(p.name)}</button>`).join('')}</div>
+    <div class="confirm">${S.pick ? `<button class="pill wide" data-a="iam">${esc(t('go', personName(S.pick)))}</button>` : ''}</div>
     ${langSwitch()}
   </main>`);
+  renderFab('who');
 }
-const langSwitch = () => `<div class="lang">${['de', 'fr'].map(l => `<button class="${l === lang ? 'on' : ''}" data-a="lang" data-v="${l}">${l.toUpperCase()}</button>`).join('')}</div>`;
 
-function header() {
-  const doors = `<button class="pill door" data-a="go" data-v="votes">${icon('votes', 18)}${t('votes')}</button>`
-    + (myMeals().length ? `<button class="pill door" data-a="go" data-v="kitchen">${icon('kitchen', 18)}${t('kitchen')}</button>` : '');
-  return `<button class="me" data-a="menu" aria-expanded="${S.menu}">${esc(personName(S.me))}${icon('chevron', 14)}</button>
-      ${S.menu ? `<div class="menu"><button class="link" data-a="switch">${t('switch')}</button>${langSwitch()}</div>` : ''}
-      <nav class="doors">${doors}</nav>`;
+function whoHTML() {
+  const doors = [['votes', 'votes'], ...(myMeals().length ? [['kitchen', 'kitchen']] : [])]
+    .map(([v, ic]) => `<button class="door" data-a="go" data-v="${v}">${icon(ic, 22)}<span>${t(v)}</span></button>`).join('');
+  return `<button class="me" data-a="menu" aria-expanded="${S.menu}">${esc(personName(S.me))}${icon('chevron', 12)}</button>
+    ${S.menu ? `<div class="menu"><button class="link" data-a="switch">${t('switch')}</button>${langSwitch()}</div>` : ''}
+    <nav class="doors">${doors}</nav>`;
 }
 
 function renderHome(r) {
   if (!$('#home')) {
-    put($('#app'), `<div id="home"><header class="top"><div class="tree-wrap" id="tree"></div><div class="who" id="who"></div></header><section id="stage" class="stage"></section><section id="board" class="board"></section><section id="wish" class="wish"></section></div>`);
+    put($('#app'), `<div id="home"><header class="top"><div class="tree-wrap" id="tree" aria-hidden="true"></div><div class="side" id="who"></div></header>
+      <section id="stage" class="stage"></section><section id="board" class="board"></section><section id="wish" class="wish"></section></div>`);
   }
-  put($('#who'), header());
+  put($('#who'), whoHTML());
   put($('#tree'), treeHTML(96));
   const cs = cards();
   const covered = cs.length > 0;
@@ -126,53 +138,57 @@ function renderHome(r) {
   const reveal = S.covered === true && !covered && S.ready;
   S.covered = S.ready ? covered : null;
   renderBoard(r, covered, reveal);
-  renderWish($('#wish'), 'home');
-  renderFab('home');
+  renderWish($('#wish'));
+}
+
+function handHTML(id, f) {
+  if (!f) return `<button class="jk ghost" data-a="nojoker" aria-label="${t('vJ')}"><span></span></button>`;
+  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k}" aria-label="${t('vJ')}">${jokerSVG(40)}</button>`).join('');
 }
 
 function renderStage(cs) {
   const st = $('#stage');
-  if (!cs.length) { st.classList.remove('has'); put(st, ''); return; }
-  st.classList.add('has');
+  st.classList.toggle('has', cs.length > 0);
+  if (!cs.length) return put(st, '');
   const c = cs[0];
-  const n = cs.length;
   const fresh = st.querySelector('.vcard')?.dataset.id !== c.id;
-  const f = free();
-  const hand = f
-    ? Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${c.id}" aria-label="${t('vJ')}" style="--k:${k - (f - 1) / 2}">${jokerSVG(40)}</button>`).join('')
-    : `<button class="jk ghost" data-a="nojoker" aria-label="${t('vJ')}"><span></span></button>`;
+  const m = c.type === 'food' ? meal(c.meals[0]) : null;
+  const forText = c.type === 'act' ? t('actRange') : c.meals.map(id => mealLabel(meal(id))).join(' / ');
+  const hint = c.type === 'food' && c.meals.length === 1 && m.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
   const note = S.ask === c.id
     ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
-    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="pill door" data-a="go" data-v="votes">${icon('votes', 18)}${t('votes')}</button></div>` : '';
-  put(st, `<div class="stack${n > 1 ? ' many' : ''}">
-      ${n > 2 ? '<div class="back b2"></div>' : ''}${n > 1 ? '<div class="back b1"></div>' : ''}
-      ${n > 1 ? `<span class="count">${t('left', n)}</span>` : ''}
+    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="door inline" data-a="go" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '';
+  const n = cs.length;
+  put(st, `<div class="count" aria-label="${n}">${n > 1 ? n : ''}</div>
+    <div class="stack">
+      ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
-        <div class="for">${forLabel(c)}</div>
-        ${canDel(c) ? `<button class="x" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('close', 18)}</button>` : ''}
-        <h2 class="name" style="font-size:${nameSize(c.name)}px">${esc(c.name)}</h2>
-        <div class="syms">${[-1, 0, 1, 2].map(v => `<button class="sym" data-a="rate" data-v="${v}" data-id="${c.id}" aria-label="${t('v' + v)}" title="${t('v' + v)}">${symbolSVG(v, 40)}</button>`).join('')}</div>
+        <div class="for">${icon(c.type === 'act' ? 'straw' : 'plate', 13)}<span>${esc(forText)}</span></div>${hint}
+        ${canDel(c) ? `<button class="x" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('close', 16)}</button>` : ''}
+        <h2 class="name${nameClass(c.name)}">${esc(c.name)}</h2>
+        <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
       </article>
-    </div>
-    <div class="hand">${hand}</div>${note}`);
+      <div class="hand">${handHTML(c.id, free())}</div>
+    </div>${note}`);
 }
 
 function cellFor(kind, id, covered, i) {
-  // kind: 'meal' | 'act'
   const list = kind === 'act' ? L.activityRanking(ideas(), V(), PERSON_IDS) : L.mealRanking(id, ideas(), V(), PERSON_IDS);
-  const lock = kind === 'meal' && isClosed(id) ? `<span class="lock">${icon('lock', 13)}</span>` : '';
+  const lock = kind === 'meal' && isClosed(id) ? `<span class="lock">${icon('lock', 12)}</span>` : '';
   const m = kind === 'meal' && meal(id);
   const f = m && FIXED.find(x => x.day === m.day && x.slot === m.slot);
-  const pre = f ? `<span class="pre">${icon('pin', 11)}${esc(tx(f))}</span>` : '';
-  if (!list.length) return `<div class="cell empty${pre ? ' with-pre' : ''}">${pre}<span>–</span>${lock}</div>`;
-  if (covered) return `<div class="cell veil">${pre}<i aria-hidden="true"></i><i aria-hidden="true"></i>${lock}</div>`;
+  const pre = f ? `<span class="pre">${icon('pin', 10)}${esc(tx(f))}</span>` : '';
+  const span = kind === 'act' ? ' span2' : '';
+  if (!list.length) return `<div class="cell open${span}">${pre}<span class="dash">–</span>${lock}</div>`;
+  if (covered) return `<div class="cell open veil${span}">${pre}<span class="nm" aria-hidden="true">xxxxxx xxxxx</span>${lock}</div>`;
   const s = list[0];
-  return `<button class="cell fav ${strength(s)}" style="--i:${i}" data-a="zoom" data-v="${kind === 'act' ? 'act' : id}">
+  const key = kind === 'act' ? 'act' : id;
+  return `<button class="cell open fav ${strength(s)}${span}" style="--i:${i};${S.field === key ? 'view-transition-name:field' : ''}" data-a="zoom" data-v="${key}">
     ${pre}<span class="nm">${esc(s.idea.name)}</span>${bar(s)}${lock}</button>`;
 }
 function fixedCell(day, slot) {
   const f = FIXED.find(x => x.day === day && x.slot === slot);
-  return f ? `<div class="cell fixed">${icon('pin', 12)}<span>${esc(tx(f))}</span></div>` : '<div class="cell empty">–</div>';
+  return f ? `<div class="cell fixed">${icon('pin', 10)}<span>${esc(tx(f))}</span></div>` : '<div class="cell none"></div>';
 }
 
 function renderBoard(r, covered, reveal) {
@@ -182,127 +198,121 @@ function renderBoard(r, covered, reveal) {
   if (z) {
     const m = z === 'act' ? null : meal(z);
     if (z !== 'act' && !m) return back();
+    S.field = z;
     const list = m ? L.mealRanking(z, ideas(), V(), PERSON_IDS) : L.activityRanking(ideas(), V(), PERSON_IDS);
-    put(b, `<div class="zoom">
-      <button class="zoom-head" data-a="back">${icon('back', 20)}<span>${m ? esc(mealLabel(m)) : t('actRange')}</span>${m && isClosed(z) ? `<span class="lock">${icon('lock', 14)}</span>` : ''}</button>
+    return put(b, `<div class="zoom">
+      <button class="zoom-head" data-a="back" style="view-transition-name:field">${icon('back', 20)}<span>${m ? esc(mealLabel(m)) : t('actRange')}</span>${m && isClosed(z) ? `<span class="lock">${icon('lock', 13)}</span>` : ''}</button>
       <ol class="rank">${list.map(s => rankRow(s)).join('')}</ol></div>`);
-    return;
   }
   let i = 0;
   const rows = DAYS.map(d => {
     const noon = MEALS.find(m => m.day === d && m.slot === 'noon');
     const eve = MEALS.find(m => m.day === d && m.slot === 'eve');
-    let act = '';
-    if (d === 25) act = `<div class="span2">${cellFor('act', null, covered, i++)}</div>`;
-    else if (d !== 26) act = fixedCell(d, 'act');
+    const act = d === 25 ? cellFor('act', null, covered, i++) : d === 26 ? '' : fixedCell(d, 'act');
     return `<div class="day">${t('date', d)}</div>
       ${noon ? cellFor('meal', noon.id, covered, i++) : fixedCell(d, 'noon')}
-      ${eve ? cellFor('meal', eve.id, covered, i++) : fixedCell(d, 'eve')}
-      ${act}`;
+      ${eve ? cellFor('meal', eve.id, covered, i++) : fixedCell(d, 'eve')}${act}`;
   }).join('');
   put(b, `<div class="grid${reveal ? ' reveal' : ''}"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><div class="h">${t('act')}</div>${rows}</div>`);
   if (reveal) {
     $('#tree')?.classList.add('sparkle');
-    setTimeout(() => { $('#tree')?.classList.remove('sparkle'); $('#board .grid')?.classList.remove('reveal'); last.delete(b); }, 1300);
+    setTimeout(() => { $('#tree')?.classList.remove('sparkle'); $('#board .grid')?.classList.remove('reveal'); }, 1300);
   }
 }
 function rankRow(s, extra = '') {
-  return `<li><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated < 6 ? s.rated + '/6' : ''}</span>${extra}${S.admin ? delBtn(s.idea) : ''}${bar(s)}</li>`;
+  return `<li class="${strength(s)}"><span class="nm">${esc(s.idea.name)}</span>${s.rated < 6 ? `<span class="n">${s.rated}/6</span>` : '<span></span>'}${extra}${S.admin ? delBtn(s.idea) : ''}${bar(s)}</li>`;
 }
-const delBtn = i => `<button class="x" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('close', 16)}</button>`;
+const delBtn = i => `<button class="x" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('close', 14)}</button>`;
 
-function renderWish(el, where, mealId) {
+function renderWish(el, mealId) {
   const list = L.wishlist(ideas());
   if (!list.length) return put(el, '');
-  const open = where === 'kitchen' && mealId && !isClosed(mealId);
-  put(el, `<h3>${t('wish')}</h3><ul class="paper">${list.map(i => `<li><span class="nm">${esc(i.name)}</span>
-    ${open ? `<button class="pill mini" data-a="plate" data-v="${i.id}" data-m="${mealId}" aria-label="${t('onPlate')}">${icon('plus', 14)}${icon('plate', 16)}</button>` : ''}
-    ${canDel(i) ? delBtn(i) : ''}</li>`).join('')}</ul>`);
+  const plate = mealId && !isClosed(mealId);
+  put(el, `<div class="paper"><h2>${t('wish')}</h2><ul>${list.map(i => `<li><span class="nm">${esc(i.name)}</span>
+    ${plate ? `<button class="pill mini" data-a="plate" data-v="${i.id}" data-m="${mealId}">${icon('plus', 14)}<span>${t('plate')}</span></button>` : ''}
+    ${canDel(i) ? delBtn(i) : ''}</li>`).join('')}</ul></div>`);
 }
 
-function renderFab(where) {
+function renderFab(page) {
   let f = $('#fab');
   if (!f) { f = document.createElement('button'); f.id = 'fab'; f.className = 'pill fab'; f.dataset.a = 'add'; document.body.append(f); }
-  f.dataset.where = where;
-  put(f, `${icon('plus', 18)}${t('idea')}`);
-  f.hidden = !S.me || route().v === 'votes';
+  f.dataset.where = page;
+  put(f, `${icon('plus', 16)}<span>${t('idea')}</span>`);
+  f.hidden = page === 'who' || page === 'votes';
 }
 
 // ---------- Meine Stimmen ----------
 function renderVotes() {
   const my = mine();
   const rated = ideas().filter(i => my[i.id] !== undefined);
-  const order = v => (v === 'J' ? -9 : -v);
+  const order = v => (v === 'J' ? 9 : -v);
   const rows = type => rated.filter(i => i.type === type).sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
   const f = free();
-  const hand = f ? Array.from({ length: f }, (_, k) => `<span class="jk" style="--k:${k - (f - 1) / 2}">${jokerSVG(34)}</span>`).join('') : '<span class="jk ghost"><span></span></span>';
+  const hand = f ? Array.from({ length: f }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '<span class="jk ghost"><span></span></span>';
   const row = i => {
     const v = my[i.id];
-    const fz = L.frozen(i, S.data.closed);
-    const sym = v === 'J' ? `<span class="mini-joker">${jokerSVG(22)}</span>` : symbolSVG(Number(v), 28);
-    if (fz) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 14)}${sym}</span></div></li>`;
+    const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
+    if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 13)}${mark}</span></div></li>`;
     const open = S.open === i.id;
-    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}</span><span class="mine">${sym}</span></button>
-      ${open ? `<div class="row-edit">
-        ${[-1, 0, 1, 2].map(x => `<button class="sym${Number(v) === x && v !== 'J' ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}" aria-label="${t('v' + x)}">${symbolSVG(x, 32)}</button>`).join('')}
-        <button class="jk${v === 'J' ? ' pick' : ''}${v !== 'J' && !f ? ' off' : ''}" data-a="change" data-v="J" data-id="${i.id}" aria-label="${t('vJ')}">${jokerSVG(30)}</button>
+    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
+      <div class="fold"><div>${open ? `<div class="row-edit">
+        <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
+        <button class="rb${v === 'J' ? ' pick' : ''}${v !== 'J' && !f ? ' off' : ''}" data-a="change" data-v="J" data-id="${i.id}"><span class="ic">${jokerSVG(26)}</span><small>${t('vJ')}</small></button></div>
         <button class="link" data-a="retract" data-v="${i.id}">${icon('undo', 16)}${t('retract')}</button>
-      </div>${S.ask === i.id ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${i.id}">${t('play')}</button></div>` : ''}
-      ${S.ask === 'none:' + i.id ? `<div class="note">${t('noJoker')}</div>` : ''}` : ''}</li>`;
+        ${S.ask === i.id ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${i.id}">${t('play')}</button></div>` : ''}
+        ${S.ask === 'none:' + i.id ? `<div class="note">${t('noJoker')}</div>` : ''}</div>` : ''}</div></div></li>`;
   };
-  const sec = (type, title) => { const l = rows(type); return l.length ? `<section><h3>${title}</h3><ul class="rows">${l.map(row).join('')}</ul></section>` : ''; };
+  const sec = (type, title) => { const l = rows(type); return l.length ? `<section><h2>${title}</h2><ul class="rows">${l.map(row).join('')}</ul></section>` : ''; };
   put($('#app'), `<main class="sub">
-    <header class="bar-top"><button class="iconbtn" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button><h1>${t('votes')}</h1></header>
-    <div class="hand small">${hand}</div>
+    <header class="bar-top"><button class="back" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button><h1>${t('votes')}</h1><div class="hand small" aria-label="${f}">${hand}</div></header>
     ${rated.length ? sec('food', t('dishes')) + sec('act', t('acts')) : `<p class="muted">${t('none')}</p>`}
   </main>`);
-  renderFab('votes');
 }
 
 // ---------- Küche ----------
 function renderKitchen(sel) {
   const ms = myMeals();
-  const m = meal(sel) && ms.includes(meal(sel)) ? meal(sel) : ms[0];
+  const m = ms.find(x => x.id === sel) || ms[0];
+  S.kmeal = m.id;
   const closed = isClosed(m.id);
   const list = L.mealRanking(m.id, ideas(), V(), PERSON_IDS);
-  const tabs = ms.length > 1 ? `<nav class="tabs" role="tablist">${ms.map(x => `<button role="tab" class="tab${x === m ? ' on' : ''}" data-a="tab" data-v="${x.id}" aria-selected="${x === m}">${isClosed(x.id) ? icon('lock', 12) : ''}${esc(t('date', x.day))} ${slotName(x.slot)}</button>`).join('')}</nav>` : '';
+  const tabs = ms.length > 1 ? `<nav class="tabs" role="tablist">${ms.map(x => `<button role="tab" class="tab${x === m ? ' on' : ''}" data-a="tab" data-v="${x.id}" aria-selected="${x === m}">${isClosed(x.id) ? icon('lock', 12) : ''}${esc(mealLabel(x))}</button>`).join('')}</nav>` : '';
+  const off = s => closed ? '' : `<button class="round" data-a="unplate" data-v="${s.idea.id}" data-m="${m.id}" aria-label="${t('offPlate')}">−</button>`;
   put($('#app'), `<main class="sub">
-    <header class="bar-top"><button class="iconbtn" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button><h1>${t('kitchen')}</h1></header>
+    <header class="bar-top"><button class="back" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button><h1>${t('kitchen')}</h1></header>
     ${tabs}
     <section class="plate${closed ? ' closed' : ''}">
-      <div class="plate-head">${icon(closed ? 'lock' : 'plate', 18)}<span>${esc(mealLabel(m))}</span></div>
-      ${list.length ? `<ol class="rank">${list.map(s => rankRow(s, closed ? '' : `<button class="pill mini quiet" data-a="unplate" data-v="${s.idea.id}" data-m="${m.id}" aria-label="${t('offPlate')}">−</button>`)).join('')}</ol>` : `<p class="muted">${t('empty')}</p>`}
-      <button class="pill ${closed ? '' : 'quiet'} close-btn" data-a="closeMeal" data-v="${m.id}">${icon('lock', 16)}${closed ? t('open') : t('close')}</button>
+      ${ms.length > 1 ? (m.hint ? `<div class="plate-head"><span class="hint">${esc(tx(m.hint))}</span></div>` : '') : `<div class="plate-head">${icon(closed ? 'lock' : 'plate', 18)}<span>${esc(mealLabel(m))}</span>${m.hint ? `<span class="hint">${esc(tx(m.hint))}</span>` : ''}</div>`}
+      ${list.length ? `<ol class="rank">${list.map(s => rankRow(s, off(s))).join('')}</ol>` : `<p class="muted">${t('empty')}</p>`}
+      <button class="pill ${closed ? '' : 'ghost'}" data-a="closeMeal" data-v="${m.id}">${icon('lock', 15)}${closed ? t('open') : t('close')}</button>
     </section>
     <section id="kwish" class="wish"></section>
   </main>`);
-  renderWish($('#kwish'), 'kitchen', m.id);
-  S.kmeal = m.id;
-  renderFab('kitchen');
+  renderWish($('#kwish'), m.id);
 }
 
 // ---------- + Idee ----------
 function openAdd(where) {
-  const kitchenMeal = where === 'kitchen' && S.kmeal && !isClosed(S.kmeal) ? S.kmeal : null;
-  S.add = { type: where === 'kitchen' ? 'food' : null, dest: kitchenMeal || 'wish', name: '' };
-  history.pushState({ sheet: 1 }, '');
+  const km = where === 'kitchen' && S.kmeal && !isClosed(S.kmeal) ? S.kmeal : null;
+  S.add = { type: where === 'kitchen' ? 'food' : null, dest: km || 'wish', name: '' };
+  history.pushState({ sheet: 1, d: depth }, '');
   renderSheet(true);
-  setTimeout(() => $('#addName')?.focus(), reduced ? 0 : 120);
+  setTimeout(() => $('#addName')?.focus(), reduced ? 0 : 150);
 }
 function renderSheet(first) {
   const el = $('#sheet');
-  if (!S.add) { el.innerHTML = ''; el.hidden = true; return; }
+  if (!S.add) { el.innerHTML = ''; el.hidden = true; $('#fab')?.focus({ preventScroll: true }); return; }
   el.hidden = false;
   const a = S.add;
-  const teamMeals = mealsOf(S.me).filter(m => !isClosed(m.id));
-  const dests = a.type === 'food' && teamMeals.length
-    ? `<div class="choice">${[['wish', t('wish')], ...teamMeals.map(m => [m.id, mealLabel(m, false)])].map(([v, l]) => `<button type="button" class="opt${a.dest === v ? ' on' : ''}" data-a="dest" data-v="${v}">${v === 'wish' ? '' : icon('plate', 16)}${esc(l)}</button>`).join('')}</div>` : '';
-  const types = `<div class="choice">${[['food', 'plate'], ['act', 'straw']].map(([v, ic]) => `<button type="button" class="opt${a.type === v ? ' on' : ''}" data-a="type" data-v="${v}">${icon(ic, 16)}${t(v)}</button>`).join('')}</div>`;
+  const team = mealsOf(S.me).filter(m => !isClosed(m.id));
+  const dests = a.type === 'food' && team.length
+    ? `<div class="choice">${[['wish', t('wish'), ''], ...team.map(m => [m.id, mealLabel(m), icon('plate', 15)])].map(([v, l, ic]) => `<button type="button" class="opt${a.dest === v ? ' on' : ''}" data-a="dest" data-v="${v}" aria-pressed="${a.dest === v}">${ic}${esc(l)}</button>`).join('')}</div>` : '';
+  const types = `<div class="choice">${[['food', 'plate'], ['act', 'straw']].map(([v, ic]) => `<button type="button" class="opt${a.type === v ? ' on' : ''}" data-a="type" data-v="${v}" aria-pressed="${a.type === v}">${icon(ic, 16)}${t(v)}</button>`).join('')}</div>`;
   if (first) {
-    el.innerHTML = `<div class="scrim" data-a="closeAdd"></div><form class="sheet" id="addForm" autocomplete="off">
-      <input class="field" id="addName" maxlength="60" placeholder="${t('namePh')}" enterkeyhint="done">
-      <div class="similar" id="similar"></div><div id="addOpts"></div>
-      <button class="pill primary" id="addGo" type="submit">${t('add')}</button></form>`;
+    el.innerHTML = `<div class="scrim" data-a="closeAdd"></div><form class="sheet" id="addForm" autocomplete="off" role="dialog" aria-modal="true">
+      <input class="field" id="addName" maxlength="60" placeholder="${t('namePh')}" aria-label="${t('idea')}" enterkeyhint="done">
+      <div class="similar" id="similar" aria-live="polite"></div><div id="addOpts"></div>
+      <button class="pill wide" id="addGo" type="submit">${t('add')}</button></form>`;
   }
   $('#addOpts').innerHTML = types + dests;
   const sim = L.similar(a.name, ideas());
@@ -320,103 +330,113 @@ function saveAdd() {
 }
 
 // ---------- Handlungen ----------
+function setVote(id, v) {
+  const before = mine()[id];
+  if (v == null) db.unvote(S.me, id); else db.vote(S.me, id, v);
+  undoStack.push(() => (before === undefined ? db.unvote(S.me, id) : db.vote(S.me, id, before)));
+}
 function rate(id, v, btn) {
   if (S.busy) return;
   S.busy = true; S.ask = null;
   btn?.classList.add('pick');
   const card = $('#stage .vcard');
-  setTimeout(() => card?.classList.add('out'), reduced ? 0 : 160);
-  db.vote(S.me, id, v);
+  setTimeout(() => card?.classList.add('out'), reduced ? 0 : 170);
+  setVote(id, v);
   S.pop = id;
-  setTimeout(() => { S.busy = false; render(); setTimeout(() => { if (S.pop === id) S.pop = null; }, 900); }, reduced ? 220 : 520);
+  setTimeout(() => { S.busy = false; render(); setTimeout(() => { if (S.pop === id) S.pop = null; }, 900); }, reduced ? 220 : 540);
 }
 function playVeto(id, fromEl) {
   localStorage.setItem('wn.vetoSeen', '1');
   S.ask = null;
   const card = $('#stage .vcard');
-  if (route().v !== 'home' || !card || !fromEl) { db.vote(S.me, id, 'J'); render(); return; }
+  if (route().v !== 'home' || !card || !fromEl) { setVote(id, 'J'); render(); return; }
   S.busy = true;
   const a = fromEl.getBoundingClientRect(), c = card.getBoundingClientRect();
-  const fly = fromEl.cloneNode(true); fly.className = 'jk flying';
+  const fly = fromEl.cloneNode(true); fly.className = 'jk flying'; fly.removeAttribute('style');
   Object.assign(fly.style, { left: a.left + 'px', top: a.top + 'px' });
   document.body.append(fly); fromEl.style.visibility = 'hidden';
-  const dx = c.right - 40 - a.left, dy = c.top - 6 - a.top;
+  const dx = c.right - 46 - a.left, dy = c.top + 4 - a.top;
   const anim = reduced ? fly.animate([{ opacity: 1 }, { opacity: 0 }], 150)
-    : fly.animate([{ transform: 'none' }, { transform: `translate(${dx * .5}px, ${dy - 60}px) rotate(-12deg) scale(1.1)`, offset: .55 }, { transform: `translate(${dx}px, ${dy}px) rotate(10deg) scale(.8)` }], { duration: 480, easing: 'cubic-bezier(.3,.7,.4,1)' });
+    : fly.animate([{ transform: 'none' }, { transform: `translate(${dx * .5}px, ${dy * .5 - 50}px) rotate(-14deg) scale(1.08)`, offset: .55 }, { transform: `translate(${dx}px, ${dy}px) rotate(10deg) scale(.8)` }], { duration: 480, easing: 'cubic-bezier(.3,.7,.4,1)' });
   anim.onfinish = () => {
     fly.remove();
     card.insertAdjacentHTML('beforeend', stampHTML());
-    setTimeout(() => card.classList.add('out'), 260);
-    db.vote(S.me, id, 'J'); S.pop = id;
-    setTimeout(() => { S.busy = false; render(); }, 620);
+    setTimeout(() => card.classList.add('out'), 280);
+    setVote(id, 'J'); S.pop = id;
+    setTimeout(() => { S.busy = false; render(); }, 640);
   };
 }
 function wantVeto(id, el) {
-  if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : 'none'; return render(); }
+  if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); return render(); }
   if (!localStorage.getItem('wn.vetoSeen')) { S.ask = id; return render(); }
   playVeto(id, el);
 }
 
-let toastTimer;
-function showToast(html, ms = 5000, onEnd) {
+// Hinweis unten: wartet, solange der Finger/Fokus darauf ist oder der Tab verborgen ist.
+let toastTimer, toastEnd = null;
+function showToast(html, ms, onEnd) {
   const el = $('#toast');
   clearTimeout(toastTimer);
-  if (S.toast?.onEnd) S.toast.onEnd();
-  S.toast = { onEnd };
+  if (toastEnd) { const f = toastEnd; toastEnd = null; f(); }
+  toastEnd = onEnd || null;
   el.innerHTML = html; el.hidden = false;
-  toastTimer = setTimeout(() => { el.hidden = true; const f = S.toast?.onEnd; S.toast = null; f?.(); }, ms);
+  const arm = () => { toastTimer = setTimeout(() => { if (document.hidden || el.matches(':hover, :focus-within')) return arm(); el.hidden = true; const f = toastEnd; toastEnd = null; f?.(); }, ms); };
+  arm();
 }
+function hideToast() { clearTimeout(toastTimer); toastEnd = null; $('#toast').hidden = true; }
 function del(id) {
   S.hidden.add(id);
   render();
-  showToast(`${t('deleted')}<button class="pill mini" data-a="undoDel" data-v="${id}">${icon('undo', 14)}${t('undo')}</button>`, 5000,
+  undoStack.push(() => restore(id));
+  showToast(`<span>${t('deleted')}</span><button class="pill mini light" data-a="undoDel" data-v="${id}">${t('undo')}</button>`, 5600,
     () => { if (S.hidden.has(id)) { db.deleteIdea(id); setTimeout(() => S.hidden.delete(id), 3000); } });
 }
-addEventListener('pagehide', () => { if (S.toast?.onEnd) { S.toast.onEnd(); S.toast = null; } });
+function restore(id) { if (S.hidden.has(id)) { S.hidden.delete(id); hideToast(); render(); } }
+addEventListener('pagehide', () => { if (toastEnd) { const f = toastEnd; toastEnd = null; f(); } });
 
-document.addEventListener('input', e => {
-  if (e.target.id === 'addName' && S.add) { S.add.name = e.target.value; renderSheet(); }
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (S.add) return history.back();
+    if (S.menu || S.open || S.ask) { S.menu = false; S.open = null; S.ask = null; return render(); }
+    if (route().v !== 'home') return back();
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest('input, textarea')) {
+    const u = undoStack.pop(); if (u) { e.preventDefault(); u(); showToast(`<span>${t('undone')}</span>`, 1800); }
+  }
 });
+document.addEventListener('input', e => { if (e.target.id === 'addName' && S.add) { S.add.name = e.target.value; renderSheet(); } });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'addForm') saveAdd(); });
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
-  if (!b) { if (S.menu && !e.target.closest('.who')) { S.menu = false; render(); } return; }
+  if (!b) { if (S.menu && !e.target.closest('.side')) { S.menu = false; render(); } return; }
   const v = b.dataset.v, a = b.dataset.a;
   switch (a) {
     case 'pick': S.pick = v; return renderWho();
-    case 'iam': S.me = S.pick; localStorage.setItem('wn.me', S.me); S.pick = null; S.covered = null; return render();
-    case 'lang': setLang(v); last.delete($('#app')); current = null; return render();
+    case 'iam': S.me = S.pick; localStorage.setItem('wn.me', S.me); S.pick = null; S.covered = null; current = null; return render();
+    case 'lang': setLang(v); current = null; last.delete($('#app')); return render();
     case 'menu': S.menu = !S.menu; return render();
-    case 'switch': S.menu = false; S.me = null; S.pick = null; localStorage.removeItem('wn.me'); history.replaceState(null, '', location.pathname + location.search); depth = 0; current = null; return render();
-    case 'go': return go(v);
+    case 'switch': S.menu = false; S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
+    case 'go': return nav(v);
     case 'back': return back();
-    case 'zoom': {
-      const r = b.getBoundingClientRect(), p = $('#board').getBoundingClientRect();
-      $('#board').style.setProperty('--ox', `${r.left - p.left + r.width / 2}px`);
-      $('#board').style.setProperty('--oy', `${r.top - p.top + r.height / 2}px`);
-      return go('f:' + v);
-    }
+    case 'zoom': S.field = v; b.style.viewTransitionName = 'field'; return nav('f:' + v);
     case 'rate': return rate(b.dataset.id, Number(v), b);
     case 'veto': return wantVeto(v, b);
     case 'nojoker': S.ask = S.ask === 'none' ? null : 'none'; return render();
-    case 'vetoGo': return playVeto(v, $(`#stage .jk[data-a="veto"]`));
+    case 'vetoGo': return playVeto(v, $('#stage .jk[data-a="veto"]'));
     case 'del': return del(v);
-    case 'undoDel': S.hidden.delete(v); S.toast = null; clearTimeout(toastTimer); $('#toast').hidden = true; return render();
+    case 'undoDel': return restore(v);
     case 'row': S.open = S.open === v ? null : v; S.ask = null; return render();
     case 'change': {
       const id = b.dataset.id; const cur = mine()[id];
-      if (v === 'J') { if (cur !== 'J') return wantVeto(id, null); return; }
-      S.ask = null; db.vote(S.me, id, Number(v)); return;
+      if (v === 'J') return cur === 'J' ? undefined : wantVeto(id, null);
+      S.ask = null; return setVote(id, Number(v));
     }
-    case 'retract': S.open = null; S.ask = null; db.unvote(S.me, v); return;
-    case 'tab': history.replaceState(null, '', '#kitchen:' + v); return render();
-    case 'plate': return db.putOnMeal(v, b.dataset.m);
-    case 'unplate': return db.takeOffMeal(v, b.dataset.m);
-    case 'closeMeal': {
-      const plate = b.closest('.plate'); plate?.classList.add('band');
-      return db.setClosed(v, !isClosed(v));
-    }
+    case 'retract': S.open = null; S.ask = null; return setVote(v, null);
+    case 'tab': return nav('kitchen:' + v, true);
+    case 'plate': db.putOnMeal(v, b.dataset.m); undoStack.push(() => db.takeOffMeal(v, b.dataset.m)); return;
+    case 'unplate': db.takeOffMeal(v, b.dataset.m); undoStack.push(() => db.putOnMeal(v, b.dataset.m)); return;
+    case 'closeMeal': { const c = isClosed(v); db.setClosed(v, !c); undoStack.push(() => db.setClosed(v, c)); return; }
     case 'add': return openAdd(b.dataset.where);
     case 'closeAdd': return history.back();
     case 'type': S.add.type = v; if (v === 'act') S.add.dest = 'wish'; return renderSheet();
@@ -426,11 +446,12 @@ document.addEventListener('click', e => {
 
 // ---------- Start ----------
 document.body.insertAdjacentHTML('afterbegin', snowHTML(15));
-db.setOnError?.(() => showToast(t('error'), 4000));
+db.setOnError?.(() => showToast(`<span>${t('error')}</span>`, 3500));
 
 const adminCode = location.hash.match(/admin=([a-z0-9]+)/i)?.[1];
 if (adminCode) {
   history.replaceState(null, '', location.pathname + location.search);
+  prev = route();
   db.claimAdmin(adminCode).then(ok => { S.admin = ok; localStorage.setItem('wn.admin', ok ? '1' : '0'); render(); });
 } else if (S.admin) {
   db.checkAdmin().then(ok => { if (!ok) { S.admin = false; localStorage.setItem('wn.admin', '0'); render(); } });
@@ -438,7 +459,7 @@ if (adminCode) {
 
 let firstData = true;
 db.start(d => {
-  if (d.error) { console.error(d.error); showToast(t('error'), 6000); return; }
+  if (d.error) { console.error(d.error); showToast(`<span>${t('error')}</span>`, 3500); return; }
   S.data = d;
   S.ready = d.ready !== false;
   if (firstData && S.ready) { firstData = false; S.covered = null; }
