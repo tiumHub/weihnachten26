@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AP0 Test</title>
+<style>body{font:16px system-ui;margin:16px;max-width:480px}button{font:inherit;padding:8px 14px}li{margin:6px 0}#s{color:#666}</style>
+</head>
+<body>
+<h3>AP0: Live-Test</h3>
+<p id="s">verbinde …</p>
+<button id="add">Test-Idee anlegen</button>
+<ul id="list"></ul>
+<script type="module">
+import * as db from '../js/db.js';
+db.setOnError(e => alert(e.message));
+const $ = id => document.getElementById(id);
+db.start(d => {
+  if (d.error) { $('s').textContent = 'Fehler: ' + d.error.message; return; }
+  $('s').textContent = `verbunden (uid ${d.uid.slice(0, 6)}…), ${d.ideas.length} Ideen`;
+  $('list').innerHTML = '';
+  for (const i of d.ideas.sort((a, b) => a.createdAt - b.createdAt)) {
+    const li = document.createElement('li');
+    li.textContent = i.name + ' ';
+    if (i.uid === d.uid) {
+      const b = document.createElement('button');
+      b.textContent = 'löschen';
+      b.onclick = () => db.deleteIdea(i.id);
+      li.append(b);
+    }
+    $('list').append(li);
+  }
+});
+$('add').onclick = () => db.addIdea({ name: 'Test ' + new Date().toLocaleTimeString(), type: 'act', by: 'etienne' });
+</script>
+</body>
+</html>

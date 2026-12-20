@@ -1,0 +1,108 @@
+/* Design-Tokens "Festlich klar" (design/profile.md). Hell in :root, dunkel per System oder per data-theme.
+   Schrift in den <head> der Seite kopieren:
+   <link rel="preconnect" href="https://fonts.googleapis.com">
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=swap">
+*/
+:root {
+  color-scheme: light;
+  --surface-base: #f5f2ea;
+  --surface-raised: rgb(255 255 255 / .86);
+  --surface-sunken: #e8e3d7;
+  --ink: #173d30;
+  --ink-muted: #62746a;
+  --line: rgb(23 61 48 / .13);
+  --touch: #1f5a43;
+  --ink-on-touch: #f8f5ec;
+  --mark: #b08d3c;
+  --festive: #a32533;
+  --silver: #8f96a0;
+  --tree-1: #2f6b4f;
+  --tree-2: #1d4a37;
+  --trunk: #5b3d28;
+  --glow: #ecc766;
+  --ice: #7fa9c9;
+  --flame: #f5b13d;
+  --flame-core: #fff3cc;
+  --card-shadow: 0 18px 40px -22px rgb(23 61 48 / .45);
+
+  /* Schrift */
+  --font-body: 'Jost', system-ui, sans-serif;
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fs-title: 30px;
+  --fs-text: 15px;
+  --fs-small: 12px;
+
+  /* Form und Abstand */
+  --radius-surface: 16px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --col-max: 480px;
+
+  /* Hintergrund: kühler Verlauf oben */
+  --bg-gradient: linear-gradient(to bottom, color-mix(in srgb, var(--ice) 14%, transparent), transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --surface-base: #0d1f18;
+    --surface-raised: rgb(28 58 46 / .7);
+    --surface-sunken: #091711;
+    --ink: #eef0e6;
+    --ink-muted: #a3b3a8;
+    --line: rgb(238 240 230 / .14);
+    --touch: #d4b25e;
+    --ink-on-touch: #0d1f18;
+    --mark: #d8b764;
+    --festive: #cf4a56;
+    --silver: #d3d8de;
+    --tree-1: #3f8063;
+    --tree-2: #25563f;
+    --trunk: #6b4a33;
+    --glow: #ffd77a;
+    --ice: #9cc8f0;
+    --card-shadow: 0 18px 44px -14px rgb(0 0 0 / .7);
+  }
+}
+
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --surface-base: #0d1f18;
+  --surface-raised: rgb(28 58 46 / .7);
+  --surface-sunken: #091711;
+  --ink: #eef0e6;
+  --ink-muted: #a3b3a8;
+  --line: rgb(238 240 230 / .14);
+  --touch: #d4b25e;
+  --ink-on-touch: #0d1f18;
+  --mark: #d8b764;
+  --festive: #cf4a56;
+  --silver: #d3d8de;
+  --tree-1: #3f8063;
+  --tree-2: #25563f;
+  --trunk: #6b4a33;
+  --glow: #ffd77a;
+  --ice: #9cc8f0;
+  --card-shadow: 0 18px 44px -14px rgb(0 0 0 / .7);
+}
+
+:root[data-theme=light] { color-scheme: light; }
+
+html {
+  background: var(--bg-gradient) top / 100% 360px no-repeat, var(--surface-base);
+  background-color: var(--surface-base);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-text);
+  font-weight: var(--fw-regular);
+  -webkit-text-size-adjust: 100%;
+}
+body { margin: 0; min-height: 100vh; }

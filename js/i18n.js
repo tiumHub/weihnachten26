@@ -1,0 +1,49 @@
+// Alle Texte der Oberfläche, DE und FR. Ideen-Namen werden nicht übersetzt.
+const D = {
+  de: {
+    who: 'Wer bist du?', go: 'Weiter als {n}', switch: 'Person wechseln',
+    votes: 'Stimmen', kitchen: 'Küche', idea: 'Idee', add: 'Hinzufügen', namePh: 'Was schlägst du vor?',
+    food: 'Gericht', act: 'Aktivität', wish: 'Wunschzettel', exists: 'Gibt es schon:',
+    noon: 'Mittag', eve: 'Abend', actRange: 'Aktivität 25.–26.', left: 'noch {n}',
+    back: 'Zurück', undo: 'Rückgängig', deleted: 'Gelöscht', del: 'Löschen',
+    dishes: 'Gerichte', acts: 'Aktivitäten', retract: 'Zurücknehmen', none: 'Noch nichts bewertet.',
+    close: 'Schließen', open: 'Öffnen', onPlate: 'Auf den Teller', offPlate: 'Vom Teller nehmen', empty: 'Noch leer',
+    vetoInfo: 'Ein Veto zählt wie dreimal Stern dagegen. Die Idee bleibt in der Liste. Alle haben gleich viele Joker. Zurücknehmen geht in Stimmen.',
+    play: 'Ausspielen', noJoker: 'Alle Joker liegen. Zurücknehmen geht in Stimmen.',
+    v2: 'Unbedingt', v1: 'Gern', v0: 'Egal', 'v-1': 'Lieber nicht', vJ: 'Veto',
+    error: 'Keine Verbindung. Es wird nachgeholt.',
+    date: d => `${d}.12.`,
+  },
+  fr: {
+    who: 'Qui es-tu ?', go: 'Continuer : {n}', switch: 'Changer de personne',
+    votes: 'Votes', kitchen: 'Cuisine', idea: 'Idée', add: 'Ajouter', namePh: 'Que proposes-tu ?',
+    food: 'Plat', act: 'Activité', wish: 'Liste de souhaits', exists: 'Existe déjà :',
+    noon: 'Midi', eve: 'Soir', actRange: 'Activité 25–26 déc.', left: 'encore {n}',
+    back: 'Retour', undo: 'Annuler', deleted: 'Supprimé', del: 'Supprimer',
+    dishes: 'Plats', acts: 'Activités', retract: 'Retirer', none: 'Rien noté pour l’instant.',
+    close: 'Clore', open: 'Rouvrir', onPlate: 'Dans l’assiette', offPlate: 'Retirer de l’assiette', empty: 'Encore vide',
+    vetoInfo: 'Un veto compte comme trois étoiles contre. L’idée reste dans la liste. Tout le monde a autant de jokers. On peut le retirer dans Votes.',
+    play: 'Jouer', noJoker: 'Tous tes jokers sont joués. On peut en retirer un dans Votes.',
+    v2: 'Absolument', v1: 'Volontiers', v0: 'Égal', 'v-1': 'Plutôt pas', vJ: 'Veto',
+    error: 'Pas de connexion. Ce sera rattrapé.',
+    date: d => `${d} déc.`,
+  },
+};
+
+export let lang = localStorage.getItem('wn.lang')
+  || ((navigator.language || 'de').toLowerCase().startsWith('fr') ? 'fr' : 'de');
+document.documentElement.lang = lang;
+
+export function setLang(l) {
+  lang = l;
+  localStorage.setItem('wn.lang', l);
+  document.documentElement.lang = l;
+}
+
+/** Text holen; {n} wird ersetzt. */
+export function t(key, n) {
+  const v = D[lang][key] ?? D.de[key] ?? key;
+  return typeof v === 'function' ? v(n) : n == null ? v : v.replace('{n}', n);
+}
+/** Feststehendes / Hinweise aus der Konfiguration ({de, fr}). */
+export const tx = o => (o ? o[lang] ?? o.de : '');

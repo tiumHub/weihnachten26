@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bildwelt Vorschau</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=swap">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/art.css">
+<style>
+  main { position: relative; z-index: 1; max-width: var(--col-max); margin: 0 auto; padding: var(--space-4); }
+  h2 { font-size: var(--fs-small); font-weight: var(--fw-medium); color: var(--ink-muted); margin: var(--space-5) 0 var(--space-2); letter-spacing: .04em; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+  .cap { font-size: var(--fs-small); color: var(--ink-muted); text-align: center; }
+  .box { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-surface); padding: var(--space-3); }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--space-3); color: var(--ink); }
+  .icons div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--fs-small); color: var(--ink-muted); }
+  .icons div svg { color: var(--ink); }
+  .stage { position: relative; width: 120px; height: 140px; }
+</style>
+</head>
+<body>
+<div id="snow"></div>
+<main id="app"></main>
+<script type="module">
+import { treeSVG, symbolSVG, jokerSVG, stampHTML, icon, iconNames, snowHTML } from "../js/art.js";
+const q = new URLSearchParams(location.search), theme = q.get("theme");
+if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+
+const mk = n => Array.from({ length: n }, (_, i) => ({ id: "idee" + i, kind: i % 3 === 2 ? "straw" : "ball", state: ["matt", "shine", "radiant", "shine", "matt", "radiant"][i % 6] }));
+const t7 = mk(7), t30 = mk(30), t60 = mk(60);
+const sym = [-1, 0, 1, 2];
+document.getElementById("snow").innerHTML = snowHTML(15);
+document.getElementById("app").innerHTML = `
+<h2>BAUM 0 / 7 / 30 / 60 ORNAMENTE</h2>
+<div class="row">
+  <div><div class="cap">0</div>${treeSVG({ width: 140, ornaments: [] })}</div>
+  <div><div class="cap">7, Stern aus</div>${treeSVG({ width: 140, ornaments: t7 })}</div>
+  <div><div class="cap">30, starLit</div>${treeSVG({ width: 140, ornaments: t30, starLit: true })}</div>
+  <div><div class="cap">60</div>${treeSVG({ width: 140, ornaments: t60 })}</div>
+</div>
+<h2>BAUM GROSS (30, starLit)</h2>
+<div class="row" style="justify-content:center">${treeSVG({ width: 260, ornaments: t30, starLit: true })}</div>
+<h2>SYMBOLE UND GEWÄHLT</h2>
+<div class="box"><div class="row" style="justify-content:space-between">
+  ${sym.map(v => `<button class="sym">${symbolSVG(v)}</button>`).join("")}
+</div><div class="row" style="justify-content:space-between;margin-top:var(--space-3)">
+  ${sym.map(v => `<button class="sym${v === 1 ? " pick" : ""}">${symbolSVG(v)}</button>`).join("")}
+</div></div>
+<h2>JOKER</h2>
+<div class="row">
+  ${jokerSVG(44)}<span style="transform:rotate(-7deg);display:inline-block">${jokerSVG(44)}</span>${jokerSVG(88)}
+  <div class="box stage">${stampHTML()}<span class="cap">Karte mit Joker</span></div>
+</div>
+<h2>ICONS</h2>
+<div class="box"><div class="icons">${iconNames.map(n => `<div>${icon(n, 28)}${n}</div>`).join("")}</div></div>
+<h2>ICONS KLEIN (18), IN TOUCH-FARBE</h2>
+<div class="row" style="color:var(--touch)">${iconNames.map(n => icon(n, 18)).join("")}</div>
+`;
+</script>
+</body>
+</html>

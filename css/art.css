@@ -1,0 +1,66 @@
+/* Bildwelt und Bewegung (design/profile.md "Bewegung"). Quellen: stil_runde4/5/6.html */
+
+/* ---------- Baum ---------- */
+.tree { display: block; overflow: visible; }
+/* Schmuck pulsiert einmal (Klasse .pop am <g class="it"> setzen, z. B. nach Bewertung oder neuer Idee) */
+.it.pop { animation: pop .8s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes pop { 35% { transform: scale(1.7); } }
+/* Funkeln strahlender Kugeln und Sterne */
+.tw { animation: tw 3s ease-in-out infinite; }
+@keyframes tw { 50% { opacity: .35; } }
+/* Stern geht an: Lichthof wächst */
+.tree-star.on .star-halo { animation: starOn 1s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes starOn { from { transform: scale(.2); opacity: 0; } }
+
+/* ---------- Symbole ---------- */
+.sym { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; border: 0; padding: 0; background: none; color: var(--ink); cursor: pointer; transition: transform .14s, box-shadow .3s, background .3s; }
+.sym svg { width: 44px; height: 44px; overflow: visible; }
+/* gewählt: Gold-Lichthof hinter dem Symbol */
+.sym.pick { background: color-mix(in srgb, var(--glow) 28%, transparent); box-shadow: 0 0 20px 2px color-mix(in srgb, var(--glow) 55%, transparent); transform: scale(1.08); }
+.flame { animation: flick 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes flick { 0%, 100% { transform: scale(1, 1) rotate(0); } 30% { transform: scale(.95, 1.06) rotate(-2deg); } 62% { transform: scale(1.03, .97) rotate(1.6deg); } }
+
+/* ---------- Joker ---------- */
+.joker { position: relative; display: inline-block; width: 44px; height: 62px; border-radius: 6px; background: var(--festive); box-shadow: 0 6px 14px -6px rgb(0 0 0 / .5); }
+.joker.big { width: 88px; height: 124px; border-radius: 10px; }
+.joker::before { content: ""; position: absolute; inset: 3px; border: 1px solid color-mix(in srgb, var(--mark) 85%, white); border-radius: 4px; }
+.joker.big::before { inset: 6px; border-radius: 6px; }
+.joker > span, .stamp > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transform: rotate(-34deg);
+  font-family: var(--font-body); font-weight: var(--fw-medium); font-size: 11px; letter-spacing: .14em; color: color-mix(in srgb, var(--mark) 85%, white); }
+.joker.big > span { font-size: 21px; }
+/* Joker, der auf einer Karte oder Zeile landet */
+.stamp { position: absolute; right: -6px; top: -10px; width: 34px; height: 46px; border-radius: 5px; background: var(--festive); transform: rotate(10deg); box-shadow: 0 6px 12px -6px rgb(0 0 0 / .5); animation: land .35s cubic-bezier(.3, 1.6, .5, 1); }
+.stamp::before { content: ""; position: absolute; inset: 3px; border: 1px solid color-mix(in srgb, var(--mark) 85%, white); border-radius: 3px; }
+.stamp > span { font-size: 8.5px; }
+@keyframes land { from { transform: translate(40px, 200px) rotate(-20deg) scale(1.2); opacity: .3; } }
+
+/* ---------- Karte: Abflug und Nachrücken ---------- */
+.vcard { transition: transform .34s cubic-bezier(.4, 0, .2, 1), opacity .34s; }
+.vcard.out { transform: translate(40px, -60px) rotate(8deg); opacity: 0; }
+.vcard.in { animation: cardIn .35s cubic-bezier(.2, .8, .2, 1); }
+@keyframes cardIn { from { transform: translateY(10px) scale(.97); opacity: .4; } }
+
+/* ---------- Schnee ---------- */
+.snow { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.snow.local { position: absolute; }
+.flake { position: absolute; top: -8px; border-radius: 50%; background: #fff; animation: fall linear infinite; }
+:root:not([data-theme=dark]) .flake { box-shadow: 0 0 1.5px rgb(0 0 0 / .35); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .flake { box-shadow: none; } }
+@keyframes fall { to { transform: translateY(110vh) translateX(20px); } }
+.snow.local .flake { animation-name: fall-local; }
+@keyframes fall-local { to { transform: translateY(340px) translateX(20px); } }
+
+/* ---------- Icons ---------- */
+.icon { display: inline-block; vertical-align: middle; flex: none; }
+
+/* ---------- Reduzierte Bewegung: kurze Überblendungen statt Flug, Schnee steht still ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .flake, .tw, .flame, .it, .it.pop, .tree-star.on .star-halo { animation: none !important; }
+  .flake { top: 8%; } .flake:nth-child(3n+1) { top: 34%; } .flake:nth-child(3n+2) { top: 63%; }
+  .vcard.out { transform: none; opacity: 0; transition: opacity .2s; }
+  .vcard.in { animation: fadeIn .2s ease-out; }
+  .stamp { animation: fadeIn .2s ease-out; }
+  .sym { transition: background .2s, box-shadow .2s; }
+  .sym.pick { transform: none; }
+}
+@keyframes fadeIn { from { opacity: 0; } }

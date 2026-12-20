@@ -1,0 +1,85 @@
+// Datenschicht: Firebase (Anonymous Auth + Firestore live, offline-gepuffert).
+const V = '13.5.1';
+const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+const { getAuth, signInAnonymously, onAuthStateChanged } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
+const {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc,
+  deleteField, serverTimestamp, arrayUnion, arrayRemove,
+} = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+import { firebaseConfig } from './firebase-config.js';
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+let db;
+try {
+  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+} catch {
+  db = initializeFirestore(app, {});
+}
+
+export let uid = null;
+let onError = e => console.error(e);
+export const setOnError = f => { onError = f; };
+const w = p => { p.catch(e => onError(e)); };
+
+/** Meldet anonym an und ruft onData bei jeder Änderung mit {ideas, votes, closed, uid, pending} auf. */
+export function start(onData) {
+  const s = { ideas: [], votes: {}, closed: {}, uid: null, pending: false, loaded: 0 };
+  const emit = () => onData({ ...s, ready: s.loaded >= 3 });
+  onAuthStateChanged(auth, user => {
+    if (!user) { signInAnonymously(auth).catch(e => onData({ error: e })); return; }
+    if (s.uid) return;
+    uid = s.uid = user.uid;
+    const once = new Set();
+    const loaded = k => { if (!once.has(k)) { once.add(k); s.loaded++; } };
+    onSnapshot(collection(db, 'ideas'), snap => {
+      s.ideas = snap.docs.map(d => {
+        const x = d.data({ serverTimestamps: 'estimate' });
+        return { id: d.id, ...x, meals: x.meals ?? [], createdAt: x.createdAt?.toMillis?.() ?? Date.now() };
+      });
+      s.pending = snap.metadata.hasPendingWrites;
+      loaded('ideas'); emit();
+    }, e => onData({ error: e }));
+    onSnapshot(collection(db, 'votes'), snap => {
+      s.votes = Object.fromEntries(snap.docs.map(d => [d.id, d.data().values ?? {}]));
+      loaded('votes'); emit();
+    }, e => onData({ error: e }));
+    onSnapshot(doc(db, 'state', 'meals'), d => {
+      s.closed = d.exists() ? (d.data().closed ?? {}) : {};
+      loaded('state'); emit();
+    }, e => onData({ error: e }));
+  });
+}
+
+// Schreiben wartet nie auf den Server (Offline-Puffer); Fehler gehen an onError.
+export function addIdea({ name, type, meals = [], by }) {
+  const ref = doc(collection(db, 'ideas'));
+  w(setDoc(ref, { name: name.trim(), type, meals, by, uid, createdAt: serverTimestamp() }));
+  return ref.id;
+}
+export const putOnMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayUnion(mealId) }));
+export const takeOffMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayRemove(mealId) }));
+export const deleteIdea = id => w(deleteDoc(doc(db, 'ideas', id)));
+
+export const vote = (person, id, value) => w(setDoc(doc(db, 'votes', person), { values: { [id]: value } }, { merge: true }));
+export const unvote = (person, id) => w(updateDoc(doc(db, 'votes', person), { [`values.${id}`]: deleteField() }));
+
+export const setClosed = (mealId, closed) => w(closed
+  ? setDoc(doc(db, 'state', 'meals'), { closed: { [mealId]: true } }, { merge: true })
+  : updateDoc(doc(db, 'state', 'meals'), { [`closed.${mealId}`]: deleteField() }));
+
+/** Admin: Gerät mit Code freischalten (die Regeln prüfen den Code). */
+export async function claimAdmin(code) {
+  await waitUid();
+  const ref = doc(db, 'admins', uid);
+  try { if ((await getDoc(ref)).exists()) return true; } catch {}
+  try { await setDoc(ref, { code }); return true; } catch { return false; }
+}
+export async function checkAdmin() {
+  await waitUid();
+  try { return (await getDoc(doc(db, 'admins', uid))).exists(); } catch { return false; }
+}
+function waitUid() {
+  return new Promise(r => { const t = () => uid ? r() : setTimeout(t, 50); t(); });
+}
