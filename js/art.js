@@ -223,6 +223,10 @@ const ICONS = {
   votes: `<path d="M4 20l1-4.2L16.2 4.6a1.6 1.6 0 0 1 2.2 0l1 1a1.6 1.6 0 0 1 0 2.2L8.2 19z"/><path d="M14.5 6.4l3.1 3.1M4 20l4.2-1"/>`,
   kitchen: `<path d="M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/><path d="M5 12.5H3M19 12.5h2"/><path d="M7 10c0-1.8 2.2-3 5-3s5 1.2 5 3"/><path d="M12 7V5"/>`,
   undo: `<path d="M9 14L4 9l5-5"/><path d="M4 9h9.5a6 6 0 0 1 0 12H10"/>`,
+  board: `<rect x="3.5" y="4.5" width="7.5" height="6.5" rx="1.8"/><rect x="13" y="4.5" width="7.5" height="6.5" rx="1.8"/><rect x="3.5" y="13" width="7.5" height="6.5" rx="1.8"/><rect x="13" y="13" width="7.5" height="6.5" rx="1.8"/>`,
+  more: `<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>`,
+  check: `<path d="M5 12.5l4.2 4.2L19 7"/>`,
+  minus: `<path d="M5 12h14"/>`,
 };
 export const iconNames = Object.keys(ICONS);
 export function icon(name, size = 24) {
