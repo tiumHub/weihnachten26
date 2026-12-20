@@ -25,7 +25,8 @@ const S = {
   busy: false,         // Karte fliegt
   pop: null,           // Kugel, die einmal pulsiert
   covered: null,       // war das Ergebnis zuletzt verdeckt?
-  field: null,         // zuletzt gezoomtes Feld (für den Rückweg)
+  wishOpen: false,     // Wunschzettel aufgeklappt
+  kopen: null,         // Küche: aufgeklappte Zeile (wer hat bewertet)
 };
 const undoStack = [];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,8 +44,6 @@ const canDel = i => L.canDelete(i, V(), db.uid, S.admin);
 
 const mealLabel = m => `${t('date', m.day)} ${t(m.slot)}`;
 const nameClass = n => (n.length > 30 ? ' xlong' : n.length > 14 ? ' long' : '');
-const strength = s => (s.rated < 6 ? 'matt' : 'lit');
-const bar = s => `<span class="bar" aria-hidden="true"><i style="width:${Math.round(Math.max(0, s.score) / 2 * 100)}%"></i></span>`;
 const sym = (v, size) => `<span class="ic">${symbolSVG(v, size)}</span>`;
 
 // Region nur neu schreiben, wenn sich etwas geändert hat (laufende Animationen bleiben).
@@ -72,8 +71,7 @@ function onRoute() {
   const pageMove = prev.v !== r.v && !zoomMove;
   S.open = null; S.ask = null; S.menu = false;
   prev = r;
-  if (zoomMove && document.startViewTransition && !reduced) document.startViewTransition(() => render());
-  else render();
+  render();
   if (pageMove) { scrollTo(0, 0); $('#app').focus({ preventScroll: true }); }
 }
 
@@ -128,7 +126,8 @@ function whoHTML() {
 function renderHome(r) {
   if (!$('#home')) {
     put($('#app'), `<div id="home"><header class="top"><div class="tree-wrap" id="tree" aria-hidden="true"></div><div class="side" id="who"></div></header>
-      <section id="stage" class="stage"></section><section id="board" class="board"></section><section id="wish" class="wish"></section></div>`);
+      <section id="board" class="board"><div id="grid"></div><div id="stage" class="stage"></div></section>
+      <div id="hand" class="hand"></div><div id="note"></div><section id="wish" class="wish"></section></div>`);
   }
   put($('#who'), whoHTML());
   put($('#tree'), treeHTML(96));
@@ -138,72 +137,60 @@ function renderHome(r) {
   const reveal = S.covered === true && !covered && S.ready;
   S.covered = S.ready ? covered : null;
   renderBoard(r, covered, reveal);
-  renderWish($('#wish'));
+  renderWish($('#wish'), null);
 }
 
 function handHTML(id, f) {
   if (!f) return `<button class="jk ghost" data-a="nojoker" aria-label="${t('vJ')}"><span></span></button>`;
-  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k}" aria-label="${t('vJ')}">${jokerSVG(40)}</button>`).join('');
+  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2}" aria-label="${t('vJ')}">${jokerSVG(44)}</button>`).join('');
 }
 
 function renderStage(cs) {
   const st = $('#stage');
   st.classList.toggle('has', cs.length > 0);
-  if (!cs.length) return put(st, '');
+  if (!cs.length) { put(st, ''); put($('#hand'), ''); put($('#note'), ''); return; }
   const c = cs[0];
   const fresh = st.querySelector('.vcard')?.dataset.id !== c.id;
   const m = c.type === 'food' ? meal(c.meals[0]) : null;
   const forText = c.type === 'act' ? t('actRange') : c.meals.map(id => mealLabel(meal(id))).join(' / ');
   const hint = c.type === 'food' && c.meals.length === 1 && m.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
-  const note = S.ask === c.id
-    ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
-    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="door inline" data-a="go" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '';
   const n = cs.length;
-  put(st, `<div class="count" aria-label="${n}">${n > 1 ? n : ''}</div>
-    <div class="stack">
+  put(st, `<div class="stack">
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
-        <div class="for">${icon(c.type === 'act' ? 'straw' : 'plate', 13)}<span>${esc(forText)}</span></div>${hint}
+        <div class="for">${icon(c.type === 'act' ? 'straw' : 'plate', 14)}<span>${esc(forText)}</span></div>${hint}
         ${canDel(c) ? `<button class="x" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('close', 16)}</button>` : ''}
         <h2 class="name${nameClass(c.name)}">${esc(c.name)}</h2>
         <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
       </article>
-      <div class="hand">${handHTML(c.id, free())}</div>
-    </div>${note}`);
+      ${n > 1 ? `<span class="count">${n}</span>` : ''}
+    </div>`);
+  put($('#hand'), handHTML(c.id, free()));
+  put($('#note'), S.ask === c.id
+    ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
+    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="door inline" data-a="go" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '');
 }
 
 function cellFor(kind, id, covered, i) {
   const list = kind === 'act' ? L.activityRanking(ideas(), V(), PERSON_IDS) : L.mealRanking(id, ideas(), V(), PERSON_IDS);
-  const lock = kind === 'meal' && isClosed(id) ? `<span class="lock">${icon('lock', 12)}</span>` : '';
+  const lock = kind === 'meal' && isClosed(id) ? `<span class="lock">${icon('lock', 13)}</span>` : '';
   const m = kind === 'meal' && meal(id);
   const f = m && FIXED.find(x => x.day === m.day && x.slot === m.slot);
-  const pre = f ? `<span class="pre">${icon('pin', 10)}${esc(tx(f))}</span>` : '';
-  const span = kind === 'act' ? ' span2' : '';
-  if (!list.length) return `<div class="cell open${span}">${pre}<span class="dash">–</span>${lock}</div>`;
-  if (covered) return `<div class="cell open veil${span}">${pre}<span class="nm" aria-hidden="true">xxxxxx xxxxx</span>${lock}</div>`;
-  const s = list[0];
+  const pre = f ? `<span class="pre">${icon('pin', 11)}<span>${esc(tx(f))}</span></span>` : '';
   const key = kind === 'act' ? 'act' : id;
-  return `<button class="cell open fav ${strength(s)}${span}" style="--i:${i};${S.field === key ? 'view-transition-name:field' : ''}" data-a="zoom" data-v="${key}">
-    ${pre}<span class="nm">${esc(s.idea.name)}</span>${bar(s)}${lock}</button>`;
+  const span = kind === 'act' ? ' span2' : '';
+  if (!list.length) return `<div class="cell open${span}" data-v="${key}">${pre}<span class="dash">–</span>${lock}</div>`;
+  if (covered) return `<div class="cell open veil${span}" data-v="${key}">${pre}<span class="nm" aria-hidden="true">xxxxx xxxxxx</span>${lock}</div>`;
+  return `<button class="cell open fav${span}" style="--i:${i}" data-a="zoom" data-v="${key}">${f ? `<span class="pin">${icon('pin', 11)}</span>` : ''}<span class="nm">${esc(list[0].idea.name)}</span>${lock}</button>`;
 }
 function fixedCell(day, slot) {
   const f = FIXED.find(x => x.day === day && x.slot === slot);
-  return f ? `<div class="cell fixed">${icon('pin', 10)}<span>${esc(tx(f))}</span></div>` : '<div class="cell none"></div>';
+  return f ? `<div class="cell fixed">${icon('pin', 11)}<span>${esc(tx(f))}</span></div>` : '<div class="cell none"></div>';
 }
 
 function renderBoard(r, covered, reveal) {
   const b = $('#board');
   b.classList.toggle('covered', covered);
-  const z = r.v === 'f' && !covered ? r.a : null;
-  if (z) {
-    const m = z === 'act' ? null : meal(z);
-    if (z !== 'act' && !m) return back();
-    S.field = z;
-    const list = m ? L.mealRanking(z, ideas(), V(), PERSON_IDS) : L.activityRanking(ideas(), V(), PERSON_IDS);
-    return put(b, `<div class="zoom">
-      <button class="zoom-head" data-a="back" style="view-transition-name:field">${icon('back', 20)}<span>${m ? esc(mealLabel(m)) : t('actRange')}</span>${m && isClosed(z) ? `<span class="lock">${icon('lock', 13)}</span>` : ''}</button>
-      <ol class="rank">${list.map(s => rankRow(s)).join('')}</ol></div>`);
-  }
   let i = 0;
   const rows = DAYS.map(d => {
     const noon = MEALS.find(m => m.day === d && m.slot === 'noon');
@@ -213,24 +200,74 @@ function renderBoard(r, covered, reveal) {
       ${noon ? cellFor('meal', noon.id, covered, i++) : fixedCell(d, 'noon')}
       ${eve ? cellFor('meal', eve.id, covered, i++) : fixedCell(d, 'eve')}${act}`;
   }).join('');
-  put(b, `<div class="grid${reveal ? ' reveal' : ''}"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><div class="h">${t('act')}</div>${rows}</div>`);
+  put($('#grid'), `<div class="grid${reveal ? ' reveal' : ''}"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><div class="h">${t('act')}</div>${rows}</div>`);
   if (reveal) {
     $('#tree')?.classList.add('sparkle');
-    setTimeout(() => { $('#tree')?.classList.remove('sparkle'); $('#board .grid')?.classList.remove('reveal'); }, 1300);
+    setTimeout(() => { $('#tree')?.classList.remove('sparkle'); $('#grid .grid')?.classList.remove('reveal'); }, 1400);
+  }
+  const z = r.v === 'f' && !covered ? r.a : null;
+  if (z && (z === 'act' || meal(z))) openZoom(z); else closeZoom();
+}
+
+// Hineinzoomen: das Feld wächst zur Rangliste (Clip-Pfad vom Feld auf die ganze Übersicht), zurück schrumpft es an seinen Platz.
+function clipOf(key) {
+  const b = $('#board'), cell = b?.querySelector(`.cell[data-v="${key}"]`);
+  if (!cell) return null;
+  const br = b.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+  return `inset(${cr.top - br.top}px ${br.right - cr.right}px ${br.bottom - cr.bottom}px ${cr.left - br.left}px round 12px)`;
+}
+function openZoom(key) {
+  const b = $('#board');
+  const m = key === 'act' ? null : meal(key);
+  const list = m ? L.mealRanking(key, ideas(), V(), PERSON_IDS) : L.activityRanking(ideas(), V(), PERSON_IDS);
+  const zfix = m && FIXED.find(x => x.day === m.day && x.slot === m.slot);
+  let p = $('#zoomp');
+  const fresh = !p || p.dataset.key !== key || p.classList.contains('closing');
+  if (!p || p.classList.contains('closing')) { p?.remove(); p = document.createElement('div'); p.id = 'zoomp'; p.className = 'zoomp'; b.append(p); }
+  p.dataset.key = key;
+  put(p, `<div class="zhead"><button class="back" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button>
+      <span class="zt">${m ? esc(mealLabel(m)) : t('actRange')}</span>${m && isClosed(key) ? `<span class="lock">${icon('lock', 14)}</span>` : ''}</div>
+    ${m ? `<p class="zsub">${m.team.map(p => esc(personName(p))).join(' &amp; ')}${m.hint ? `<span>${esc(tx(m.hint))}</span>` : ''}</p>` : ''}
+    ${zfix ? `<p class="pre zpre">${icon('pin', 12)}<span>${esc(tx(zfix))}</span></p>` : ''}
+    <ol class="rank zbody">${list.map(s => rankRow(s)).join('')}</ol>`);
+  b.classList.add('zoomed');
+  if (fresh && !reduced) {
+    const from = clipOf(key);
+    if (from) p.animate([{ clipPath: from }, { clipPath: 'inset(0px 0px 0px 0px round 16px)' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    p.querySelector('.zbody').animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 0, offset: .35 }, { opacity: 1, transform: 'none' }], { duration: 460, easing: 'ease-out' });
+    p.querySelectorAll('.zhead, .zsub, .zpre').forEach(e => e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 80, fill: 'backwards' }));
   }
 }
+function closeZoom() {
+  const p = $('#zoomp');
+  if (!p || p.classList.contains('closing')) return;
+  $('#board').classList.remove('zoomed');
+  const to = clipOf(p.dataset.key);
+  if (!to || reduced) return p.remove();
+  p.classList.add('closing');
+  p.querySelector('.zbody')?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
+  p.querySelectorAll('.zhead, .zsub, .zpre').forEach(e => e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' }));
+  p.animate([{ clipPath: 'inset(0px 0px 0px 0px round 16px)' }, { clipPath: to }], { duration: 320, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).onfinish = () => p.remove();
+}
+
+// Maß für die Stärke: das Symbol, das dem Familien-Durchschnitt entspricht.
+const measure = s => (s.score >= 1.25 ? 2 : s.score >= .5 ? 1 : s.score >= -.25 ? 0 : -1);
 function rankRow(s, extra = '') {
-  return `<li class="${strength(s)}"><span class="nm">${esc(s.idea.name)}</span>${s.rated < 6 ? `<span class="n">${s.rated}/6</span>` : '<span></span>'}${extra}${S.admin ? delBtn(s.idea) : ''}${bar(s)}</li>`;
+  return `<li class="rk"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated < 6 ? s.rated + '/6' : ''}</span>${extra}${S.admin ? delBtn(s.idea) : ''}</li>`;
 }
 const delBtn = i => `<button class="x" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('close', 14)}</button>`;
 
 function renderWish(el, mealId) {
   const list = L.wishlist(ideas());
   if (!list.length) return put(el, '');
-  const plate = mealId && !isClosed(mealId);
-  put(el, `<div class="paper"><h2>${t('wish')}</h2><ul>${list.map(i => `<li><span class="nm">${esc(i.name)}</span>
-    ${plate ? `<button class="pill mini" data-a="plate" data-v="${i.id}" data-m="${mealId}">${icon('plus', 14)}<span>${t('plate')}</span></button>` : ''}
-    ${canDel(i) ? delBtn(i) : ''}</li>`).join('')}</ul></div>`);
+  if (mealId) {
+    const plate = !isClosed(mealId);
+    return put(el, `<h2>${t('wish')}</h2><ul class="wl">${list.map(i => `<li><span class="nm">${esc(i.name)}</span>
+      ${plate ? `<button class="pill mini" data-a="plate" data-v="${i.id}" data-m="${mealId}">${icon('plus', 14)}<span>${t('plate')}</span></button>` : ''}
+      ${canDel(i) ? delBtn(i) : ''}</li>`).join('')}</ul>`);
+  }
+  put(el, `<button class="wish-toggle" data-a="wish" aria-expanded="${!!S.wishOpen}"><span>${t('wish')}</span><span class="n">${list.length}</span>${icon('chevron', 12)}</button>
+    ${S.wishOpen ? `<ul class="wl">${list.map(i => `<li><span class="nm">${esc(i.name)}</span>${canDel(i) ? delBtn(i) : ''}</li>`).join('')}</ul>` : ''}`);
 }
 
 function renderFab(page) {
@@ -276,17 +313,24 @@ function renderKitchen(sel) {
   S.kmeal = m.id;
   const closed = isClosed(m.id);
   const list = L.mealRanking(m.id, ideas(), V(), PERSON_IDS);
+  const my = V();
   const tabs = ms.length > 1 ? `<nav class="tabs" role="tablist">${ms.map(x => `<button role="tab" class="tab${x === m ? ' on' : ''}" data-a="tab" data-v="${x.id}" aria-selected="${x === m}">${isClosed(x.id) ? icon('lock', 12) : ''}${esc(mealLabel(x))}</button>`).join('')}</nav>` : '';
-  const off = s => closed ? '' : `<button class="round" data-a="unplate" data-v="${s.idea.id}" data-m="${m.id}" aria-label="${t('offPlate')}">−</button>`;
+  const row = s => {
+    const id = s.idea.id, open = S.kopen === id;
+    const who = open ? `<div class="who-rated">${PERSONS.map(p => `<span class="chip${my[p.id]?.[id] !== undefined ? '' : ' todo'}">${esc(p.name)}</span>`).join('')}</div>` : '';
+    return `<li class="rk kr${open ? ' open' : ''}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated < 6 ? s.rated + '/6' : ''}</span>${icon('chevron', 12)}</button>
+      ${closed ? '' : `<button class="round" data-a="unplate" data-v="${id}" data-m="${m.id}" aria-label="${t('offPlate')}">−</button>`}${S.admin ? delBtn(s.idea) : ''}${who}</li>`;
+  };
   put($('#app'), `<main class="sub">
     <header class="bar-top"><button class="back" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button><h1>${t('kitchen')}</h1></header>
     ${tabs}
     <section class="plate${closed ? ' closed' : ''}">
-      ${ms.length > 1 ? (m.hint ? `<div class="plate-head"><span class="hint">${esc(tx(m.hint))}</span></div>` : '') : `<div class="plate-head">${icon(closed ? 'lock' : 'plate', 18)}<span>${esc(mealLabel(m))}</span>${m.hint ? `<span class="hint">${esc(tx(m.hint))}</span>` : ''}</div>`}
-      ${list.length ? `<ol class="rank">${list.map(s => rankRow(s, off(s))).join('')}</ol>` : `<p class="muted">${t('empty')}</p>`}
+      ${ms.length > 1 ? '' : `<div class="plate-head">${icon(closed ? 'lock' : 'plate', 18)}<span>${esc(mealLabel(m))}</span></div>`}
+      ${m.hint ? `<div class="plate-hint">${esc(tx(m.hint))}</div>` : ''}
+      ${list.length ? `<ol class="rank">${list.map(row).join('')}</ol>` : `<p class="muted empty">${t('empty')}</p>`}
       <button class="pill ${closed ? '' : 'ghost'}" data-a="closeMeal" data-v="${m.id}">${icon('lock', 15)}${closed ? t('open') : t('close')}</button>
     </section>
-    <section id="kwish" class="wish"></section>
+    <section id="kwish" class="wish k"></section>
   </main>`);
   renderWish($('#kwish'), m.id);
 }
@@ -419,13 +463,15 @@ document.addEventListener('click', e => {
     case 'switch': S.menu = false; S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
     case 'go': return nav(v);
     case 'back': return back();
-    case 'zoom': S.field = v; b.style.viewTransitionName = 'field'; return nav('f:' + v);
+    case 'zoom': return nav('f:' + v);
     case 'rate': return rate(b.dataset.id, Number(v), b);
     case 'veto': return wantVeto(v, b);
     case 'nojoker': S.ask = S.ask === 'none' ? null : 'none'; return render();
     case 'vetoGo': return playVeto(v, $('#stage .jk[data-a="veto"]'));
     case 'del': return del(v);
     case 'undoDel': return restore(v);
+    case 'wish': S.wishOpen = !S.wishOpen; return render();
+    case 'krow': S.kopen = S.kopen === v ? null : v; return render();
     case 'row': S.open = S.open === v ? null : v; S.ask = null; return render();
     case 'change': {
       const id = b.dataset.id; const cur = mine()[id];
