@@ -9,7 +9,7 @@ const T0 = Date.now() - 86400000;
 const seed = [
   ['Raclette', 'food', ['m5'], 'julien'],
   ['Fondue moitié-moitié', 'food', ['m1', 'm5'], 'yannick'],
-  ['Coquilles-Saint-Jacques mit Trüffelbutter und Feldsalat', 'food', ['m2'], 'maman'],
+  ['Rinderfilet mit Kartoffelgratin', 'food', ['m2'], 'maman'],
   ['Rehrücken mit Spätzle', 'food', ['m4'], 'julien'],
   ['Crêpes', 'food', ['m3'], 'helene'],
   ['Spaziergang im Schnee', 'act', [], 'papa'],

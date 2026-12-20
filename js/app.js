@@ -1,7 +1,7 @@
 // Weihnachtstool 2026: Oberfläche.
 // Struktur: 3_synthese.md · Gestaltung: design/profile.md, Referenz design/stil_runde3–6.html („Festlich klar“).
 // Orte: vier Haupt-Tabs unten (Übersicht, Stimmen, Küche, Mehr). Admin ist eine eigene Rolle, keine Person.
-import { PERSONS, PERSON_IDS, personName as pName, MEALS, meal, mealsOf, DAYS, fixedOf, FIXED } from './config.js';
+import { PERSONS, PERSON_IDS, personName as pName, MEALS, meal, mealsOf, DAYS, fixedOf, fixedMealsOf, FIXED } from './config.js';
 import * as L from './logic.js';
 import { treeSVG, symbolSVG, jokerSVG, stampHTML, snowHTML, icon } from './art.js';
 import { t, tx, lang, setLang } from './i18n.js';
@@ -152,30 +152,33 @@ function renderHome(r) {
 }
 
 function handHTML(id, f) {
-  if (!f) return `<button class="jk ghost" data-a="nojoker" aria-label="${t('vJ')}"><span></span></button>`;
-  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2}" aria-label="${t('vJ')}">${jokerSVG(44)}</button>`).join('');
+  if (!f) return `<button class="jk ghost" data-a="nojoker" aria-label="${t('noVeto')}"><span></span></button>`;
+  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2}" aria-label="${t('vJ')}">${jokerSVG(56)}</button>`).join('');
 }
 
-// Der Stapel liegt auf der unscharfen Übersicht, die Joker darunter.
+// Der Stapel liegt auf der unscharfen Übersicht, die Joker mit Abstand darunter.
+// Die Karte liest sich als Satz: (Zeit) · was feststeht · der Vorschlag.
 function renderStage(cs) {
   const st = $('#stage');
   st.classList.toggle('has', cs.length > 0);
   if (!cs.length) return put(st, '');
   const c = cs[0];
   const fresh = st.querySelector('.vcard')?.dataset.id !== c.id;
-  const m = c.type === 'food' ? meal(c.meals[0]) : null;
+  const m = c.type === 'food' && c.meals.length === 1 ? meal(c.meals[0]) : null;
   const forText = c.type === 'act' ? t('actRange') : c.meals.map(id => mealLabel(meal(id))).join(' / ');
-  const hint = c.type === 'food' && c.meals.length === 1 && m.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
+  const hint = m?.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
+  const lead = m?.lead ? tx(m.lead) : m?.brunch ? t('brunchLead') : '';
   const n = cs.length;
   const note = S.ask === c.id
-    ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
-    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="door inline" data-a="tabgo" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '';
+    ? `<div class="note">${t('vetoInfo')}<button class="pill ghost" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
+    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="link" data-a="tabgo" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '';
   put(st, `<div class="stack">
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
-        <div class="for">${icon(c.type === 'act' ? 'straw' : 'plate', 14)}<span>${esc(forText)}</span></div>${hint}
-        ${canDel(c) ? `<button class="x" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('close', 16)}</button>` : ''}
-        <h2 class="name${nameClass(c.name)}">${esc(c.name)}</h2>
+        <div class="for">${esc(forText)}</div>${hint}
+        ${canDel(c) ? `<button class="x del" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
+        ${lead ? `<div class="lead">${esc(lead)}</div>` : ''}
+        <h2 class="name${nameClass(c.name)}${lead ? ' after' : ''}">${esc(c.name)}</h2>
         <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
       </article>
       ${n > 1 ? `<span class="count" aria-label="${n}">${n}</span>` : ''}
@@ -185,38 +188,45 @@ function renderStage(cs) {
 
 // Felder: jedes Feld öffnet sich (Zoom). Mahlzeiten sind vertiefte Flächen, Aktivitäten umrandete.
 // Feststehendes sieht aus wie alles andere, nur die Nadel sagt „steht fest“.
+// Alle Zeilen sind gleich hoch; nichts wird abgeschnitten, zu langer Text wird notfalls kleiner (fitCells).
 const PH = '<span class="nm ph">xxxxxx xxxx</span>';
 function mealCell(m, covered, i) {
   const list = L.mealRanking(m.id, ideas(), V(), PERSON_IDS);
-  const f = fixedOf(m.day, m.slot);
   const lock = isClosed(m.id) ? `<span class="lock">${icon('lock', 13)}</span>` : '';
-  const body = !list.length ? '<span class="dash">–</span>' : covered ? PH : `<span class="nm">${esc(list[0].idea.name)}</span>`;
-  return `<button class="cell meal" style="--i:${i}" data-a="zoom" data-v="${m.id}">${f ? `<span class="pin">${icon('pin', 11)}</span>` : ''}${body}${lock}</button>`;
+  let body;
+  if (m.brunch) body = `<span class="nm">${t('brunch')}</span>`;
+  else {
+    const fav = !list.length ? '<span class="dash">–</span>' : covered ? PH : `<span class="nm">${esc(list[0].idea.name)}</span>`;
+    body = (m.lead ? `<span class="lead">${esc(tx(m.lead))}</span>` : '') + fav;
+  }
+  return `<button class="cell meal" data-a="zoom" data-v="${m.id}"><span class="in">${body}</span>${lock}</button>`;
 }
-function fixedCell(f, kind, i) {
-  return `<button class="cell ${kind} fx" style="--i:${i}" data-a="zoom" data-v="${f.id}"><span class="pin">${icon('pin', 11)}</span><span class="nm">${esc(tx(f))}</span></button>`;
+function fixedCell(f, kind) {
+  return `<button class="cell ${kind} fx" data-a="zoom" data-v="${f.id}"><span class="pin">${icon('pin', 11)}</span><span class="in"><span class="nm">${esc(tx(f))}</span></span></button>`;
 }
-function actCell(covered, i) {
+// Aktivitäten 25.–26.: die zwei besten sind gleichberechtigt, beide gleich groß.
+function actCell(covered) {
   const list = L.activityRanking(ideas(), V(), PERSON_IDS);
   const body = !list.length ? '<span class="dash">–</span>' : covered ? PH + PH
-    : list.slice(0, 2).map((s, k) => `<span class="nm${k ? ' second' : ''}">${esc(s.idea.name)}</span>`).join('');
-  return `<button class="cell act span2" style="--i:${i}" data-a="zoom" data-v="act">${body}</button>`;
+    : list.slice(0, 2).map(s => `<span class="nm">${esc(s.idea.name)}</span>`).join('<span class="and"></span>');
+  return `<button class="cell act span2" data-a="zoom" data-v="act"><span class="in">${body}</span></button>`;
 }
 
 function renderBoard(r, covered, reveal) {
   const b = $('#board');
   b.classList.toggle('covered', covered);
-  let i = 0;
   const rows = DAYS.map(d => {
     const noon = MEALS.find(m => m.day === d && m.slot === 'noon');
     const eve = MEALS.find(m => m.day === d && m.slot === 'eve');
-    const slot = s => { const m = s === 'noon' ? noon : eve; if (m) return mealCell(m, covered, i++); const f = fixedOf(d, s); return f ? fixedCell(f, 'meal', i++) : '<div class="cell none"></div>'; };
+    const slot = s => { const m = s === 'noon' ? noon : eve; if (m) return mealCell(m, covered); const f = fixedOf(d, s); return f ? fixedCell(f, 'meal') : '<div class="cell none"></div>'; };
     const fa = fixedOf(d, 'act');
-    const act = d === 25 ? actCell(covered, i++) : d === 26 ? '' : fa ? fixedCell(fa, 'act', i++) : '<div class="cell none"></div>';
+    const act = d === 25 ? actCell(covered) : d === 26 ? '' : fa ? fixedCell(fa, 'act') : '<div class="cell none"></div>';
     return `<div class="day">${t('date', d)}</div>${slot('noon')}${slot('eve')}<i></i>${act}`;
   }).join('');
   const grid = $('#grid');
-  put(grid, `<div class="grid"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><i></i><div class="h ha">${t('act')}</div>${rows}</div>`);
+  const before = last.get(grid);
+  put(grid, `<div class="grid"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><i></i><div class="h">${t('act')}</div>${rows}</div>`);
+  if (last.get(grid) !== before) fitCells();
   grid.inert = covered;
   grid.setAttribute('aria-hidden', covered);
   if (reveal) {
@@ -226,17 +236,32 @@ function renderBoard(r, covered, reveal) {
   const z = r.v === 'f' && !covered ? r.a : null;
   if (z && zoomInfo(z)) openZoom(z); else closeZoom();
 }
+// Notlösung für sehr lange Namen: Schrift des Felds schrittweise kleiner, bis alles hineinpasst.
+function fitCells() {
+  for (const c of document.querySelectorAll('#grid .cell')) {
+    const inner = c.querySelector('.in');
+    if (!inner) continue;
+    c.style.removeProperty('--fs');
+    const cs = getComputedStyle(c);
+    const room = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    for (let s = 1; inner.scrollHeight > room + 1 && s > .8;) { s -= .05; c.style.setProperty('--fs', s.toFixed(2)); }
+  }
+}
+addEventListener('resize', () => { clearTimeout(fitCells.t); fitCells.t = setTimeout(fitCells, 120); });
+document.fonts?.ready.then(fitCells);
 
 // ---------- Hineinzoomen ----------
 // Das Feld wächst zur ganzen Übersicht (Clip-Pfad vom Feld aus), zurück schrumpft es an seinen Platz.
 function zoomInfo(key) {
-  if (key === 'act') return { title: t('actRange') };
+  if (key === 'act') return { title: t('actRange'), picks: 2 };
   const m = meal(key);
-  if (m) return { m, title: mealLabel(m) };
+  if (m) return { m, title: mealLabel(m), picks: m.brunch ? 0 : 1 };
   const f = FIXED.find(x => x.id === key);
   if (f) return { f, title: `${t('date', f.day)} ${t(f.slot === 'act' ? 'act' : f.slot)}` };
   return null;
 }
+// Kopfzeile einer Mahlzeit: was feststeht oder was sie besonders macht, groß; sonst nichts.
+const mealLead = m => (m.lead ? `${tx(m.lead)} …` : m.brunch ? t('brunch') : '');
 function clipOf(key) {
   const b = $('#board'), cell = b?.querySelector(`.cell[data-v="${key}"]`);
   if (!cell) return null;
@@ -246,14 +271,14 @@ function clipOf(key) {
 function zoomBody(key, z) {
   if (z.f) {
     return `<p class="zsub">${names(z.f.by)}</p>
-      <div class="zfix"><span class="pin">${icon('pin', 16)}</span><div><b>${esc(tx(z.f))}</b>${z.f.note ? `<span>${esc(tx(z.f.note))}</span>` : ''}</div></div>`;
+      <div class="zfix"><span class="pin">${icon('pin', 18)}</span><div><b>${esc(tx(z.f))}</b><span>${t('fixedNote')}</span></div></div>`;
   }
   const m = z.m;
   const list = m ? L.mealRanking(key, ideas(), V(), PERSON_IDS) : L.activityRanking(ideas(), V(), PERSON_IDS);
-  const pre = m && fixedOf(m.day, m.slot);
+  const lead = m && mealLead(m);
   return `${m ? `<p class="zsub">${names(m.team)}${m.hint ? `<span>${esc(tx(m.hint))}</span>` : ''}</p>` : ''}
-    ${pre ? `<p class="zpre">${icon('pin', 12)}<span>${esc(tx(pre))}</span></p>` : ''}
-    ${list.length ? `<ol class="rank">${list.map(s => rankItem(s, m?.id, false)).join('')}</ol>` : `<p class="muted zempty">${t('noneYet')}</p>`}`;
+    ${lead ? `<p class="zlead">${esc(lead)}</p>` : ''}
+    ${list.length ? `<ol class="rank">${list.map((s, k) => rankItem(s, m?.id, false, k < z.picks)).join('')}</ol>` : `<p class="muted zempty">${t('noneYet')}</p>`}`;
 }
 function openZoom(key) {
   const b = $('#board');
@@ -296,13 +321,13 @@ function whoRated(id) {
   return `<div class="who">${yes.length ? `<div class="wg yes"><span class="lab">${icon('check', 14)}${t('rated')}</span><div class="chips">${chips(yes)}</div></div>` : ''}
     <div class="wg no"><span class="lab">${t('notYet')}</span><div class="chips">${chips(no)}</div></div></div>`;
 }
-function rankItem(s, mealId, inKitchen) {
+function rankItem(s, mealId, inKitchen, top) {
   const id = s.idea.id, open = S.kopen === id;
   const acts = [
     inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${id}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
-    isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${id}">${icon('close', 14)}${t('del')}</button>` : '',
+    isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${id}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
-  return `<li class="rk${open ? ' open' : ''}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
+  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
     ${open ? `<div class="kfold">${whoRated(id)}${acts ? `<div class="kacts">${acts}</div>` : ''}</div>` : ''}</li>`;
 }
 
@@ -313,7 +338,8 @@ function renderVotes() {
   const order = v => (v === 'J' ? 9 : -v);
   const rows = type => rated.filter(i => i.type === type).sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
   const f = free();
-  const hand = f ? Array.from({ length: f }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '<span class="jk ghost"><span></span></span>';
+  const bud = L.budget(ideas(), V());
+  const hand = `<span class="vleft">${f ? t('vetoLeft', { f, b: bud }) : t('noVeto')}</span>` + (f ? Array.from({ length: f }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '');
   const row = i => {
     const v = my[i.id];
     const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
@@ -329,34 +355,45 @@ function renderVotes() {
   };
   const sec = (type, title) => { const l = rows(type); return l.length ? `<section><h2>${title}</h2><ul class="rows">${l.map(row).join('')}</ul></section>` : ''; };
   put($('#app'), `<main class="sub">
-    <header class="bar-top"><h1>${t('votes')}</h1><div class="hand small" aria-label="${f}">${hand}</div></header>
+    <header class="bar-top"><h1>${t('votes')}</h1><div class="hand small">${hand}</div></header>
     ${rated.length ? sec('food', t('dishes')) + sec('act', t('acts')) : `<p class="muted">${t('none')}</p>`}
   </main>`);
 }
 
 // ---------- Küche ----------
+// Reiter: die eigenen Mahlzeiten plus feste Mahlzeiten des Teams (nur Anzeige).
+function kitchenItems() {
+  const ms = myMeals().map(m => ({ id: m.id, day: m.day, slot: m.slot, m }));
+  const fx = fixedMealsOf(S.me).map(f => ({ id: f.id, day: f.day, slot: f.slot, f }));
+  return [...ms, ...fx].sort((a, b) => a.day - b.day || (a.slot === 'eve') - (b.slot === 'eve'));
+}
 function renderKitchen(sel) {
-  const ms = myMeals();
-  const m = ms.find(x => x.id === sel) || ms[0];
-  if (!m) return put($('#app'), `<main class="sub"><header class="bar-top"><h1>${t('kitchen')}</h1></header></main>`);
-  S.kmeal = m.id;
-  const closed = isClosed(m.id);
+  const items = kitchenItems();
+  const it = items.find(x => x.id === sel) || items[0];
+  const top = `<header class="bar-top"><h1>${t('kitchen')}</h1></header>`;
+  if (!it) return put($('#app'), `<main class="sub">${top}</main>`);
+  S.kmeal = it.m ? it.id : null;
+  const seg = items.length > 1 ? `<nav class="seg meals${items.length > 2 ? ' many' : ''}" role="tablist">${items.map(x => `<button role="tab" class="${x === it ? 'on' : ''}" data-a="seg" data-v="${x.id}" aria-selected="${x === it}">${x.f ? icon('pin', 12) : isClosed(x.id) ? icon('lock', 12) : ''}${t('date', x.day)} ${t(x.slot)}</button>`).join('')}</nav>` : '';
+  if (it.f) {
+    return put($('#app'), `<main class="sub">${top}${seg}
+      <section class="khead"><p class="kt">${icon('pin', 18)}<span>${esc(tx(it.f))}</span></p><p class="kmeta">${t('fixedNote')}</p></section></main>`);
+  }
+  const m = it.m, closed = isClosed(m.id);
   const list = L.mealRanking(m.id, ideas(), V(), PERSON_IDS);
-  const seg = ms.length > 1 ? `<nav class="seg meals${ms.length > 2 ? ' many' : ''}" role="tablist">${ms.map(x => `<button role="tab" class="${x === m ? 'on' : ''}" data-a="seg" data-v="${x.id}" aria-selected="${x === m}">${isClosed(x.id) ? icon('lock', 12) : ''}${esc(mealLabel(x))}</button>`).join('')}</nav>` : '';
+  const lead = mealLead(m) || (items.length > 1 ? '' : mealLabel(m));
   const wish = L.wishlist(ideas());
-  put($('#app'), `<main class="sub">
-    <header class="bar-top"><h1>${t('kitchen')}</h1></header>
-    ${seg}
-    <section class="plate${closed ? ' closed' : ''}">
-      <div class="plate-head">${ms.length > 1 ? '' : `<b>${esc(mealLabel(m))}</b>`}<span>${names(m.team)}</span>${m.hint ? `<span>${esc(tx(m.hint))}</span>` : ''}</div>
-      ${list.length ? `<ol class="rank">${list.map(s => rankItem(s, m.id, true)).join('')}</ol>` : `<p class="muted empty">${t('noneYet')}</p>`}
+  put($('#app'), `<main class="sub">${top}${seg}
+    <section class="khead">${lead ? `<p class="kt">${esc(lead)}</p>` : ''}<p class="kmeta">${names(m.team)}${m.hint ? `<span>${esc(tx(m.hint))}</span>` : ''}</p></section>
+    <section class="ballot">
+      <h2>${t('ballot')}<span class="cnt">${list.length}</span></h2>
+      <div class="plate${closed ? ' closed' : ''}">${list.length ? `<ol class="rank">${list.map((s, k) => rankItem(s, m.id, true, !m.brunch && k === 0)).join('')}</ol>` : `<p class="muted empty">${t('noneYet')}</p>`}</div>
       <div class="seal">${closed
-        ? `<span class="sealed">${icon('lock', 16)}${t('closedNote')}</span><button class="link" data-a="closeMeal" data-v="${m.id}">${t('reopen')}</button>`
-        : `<button class="pill ghost" data-a="closeMeal" data-v="${m.id}">${icon('lock', 15)}${t('closeVote')}</button>`}</div>
+        ? `<p class="sealed">${icon('lock', 16)}${t('closedNote')}</p><button class="link" data-a="closeMeal" data-v="${m.id}">${t('reopen')}</button>`
+        : `<button class="pill ghost" data-a="closeMeal" data-v="${m.id}">${icon('lock', 15)}${t('closeVote')}</button><p class="muted">${t('sealHint')}</p>`}</div>
     </section>
     ${wish.length ? `<section class="wish"><h2>${t('wish')}</h2><ul class="wl">${wish.map(i => `<li><span class="nm">${esc(i.name)}</span>
-      ${closed ? '' : `<button class="pill mini" data-a="plate" data-v="${i.id}" data-m="${m.id}">${icon('plus', 14)}<span>${t('toBallot')}</span></button>`}
-      ${canDel(i) ? `<button class="x" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('close', 14)}</button>` : ''}</li>`).join('')}</ul></section>` : ''}
+      ${closed ? '' : `<button class="link" data-a="plate" data-v="${i.id}" data-m="${m.id}">${icon('plus', 16)}<span>${t('toBallot')}</span></button>`}
+      ${canDel(i) ? `<button class="x del" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('trash', 18)}</button>` : ''}</li>`).join('')}</ul></section>` : ''}
   </main>`);
 }
 
