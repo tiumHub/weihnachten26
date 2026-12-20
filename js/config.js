@@ -17,7 +17,7 @@ export const MEALS = [
   { id: 'm2', day: 24, slot: 'eve', team: ['maman', 'papa'], lead: { de: 'St-Jacques-Suppe mit', fr: 'Velouté St-Jacques avec' } },
   // brunch: kein Gewinner, die Rangliste zeigt nur, was mehr und was weniger gewollt ist
   { id: 'm3', day: 25, slot: 'noon', team: ['helene', 'etienne'], brunch: true },
-  { id: 'm4', day: 26, slot: 'noon', team: ['julien', 'yannick'], hint: { de: 'mit Wild', fr: 'avec du gibier' } },
+  { id: 'm4', day: 26, slot: 'noon', team: ['julien', 'yannick'] },
   { id: 'm5', day: 26, slot: 'eve', team: ['etienne', 'helene'] },
 ];
 export const meal = id => MEALS.find(m => m.id === id);

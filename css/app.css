@@ -187,9 +187,14 @@ button.cell:active { transform: scale(.97); }
 .hand.small { margin-left: auto; align-items: center; padding: 10px 6px 4px 0; }
 .hand.small .jk { margin-left: -10px; transform: rotate(calc(6deg - var(--k, 0) * 7deg)); }
 .vleft { margin-right: 16px; font-size: 13.5px; color: var(--ink-muted); white-space: nowrap; }
-.sub section { margin-top: 20px; }
+.sub section { margin-top: 22px; }
+.sub section + section { margin-top: 30px; }
 .sub h2 { font-size: 14px; font-weight: var(--fw-medium); color: var(--ink-muted); letter-spacing: .02em; }
-.rows li { border-bottom: 1px solid var(--line); }
+.sub section > h2 { display: flex; align-items: center; gap: 6px; margin: 0 2px 8px; }
+.rows { padding: 0 12px; border-radius: var(--radius-surface); }
+.rows.food { background: var(--surface-sunken); }
+.rows.act { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.rows li + li { border-top: 1px solid var(--line); }
 .row-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 4px 2px; text-align: left; font-size: 16px; }
 .row-main .nm { overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
 .mine { display: inline-flex; align-items: center; gap: 8px; flex: none; }
@@ -210,30 +215,39 @@ button.cell:active { transform: scale(.97); }
 .big-name { font-size: 19px; }
 .mrow .lang { max-width: 320px; }
 
-/* ---------- Küche: Kopf (Titel) / „Zur Wahl“ (die Liste) / Abschließen (Handlung) / Wunschzettel ---------- */
+/* ---------- Küche: wer kocht / die Liste mit sprechendem Titel / Abschließen / Wunschzettel als leise Schublade ---------- */
 .meals { margin-top: 4px; }
-.khead { margin-top: 22px; padding: 0 2px; }
-.kt { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: var(--fw-light); line-height: 1.2; }
-.kt .icon { flex: none; color: var(--ink-faint); }
-.kmeta { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; font-size: 14.5px; color: var(--ink-muted); }
-.kmeta span { flex-basis: 100%; }
-.kt + .kmeta { margin-top: 6px; }
-.sub .ballot { margin-top: 26px; }
-.ballot h2, .wish h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; }
-.cnt { font-variant-numeric: tabular-nums; color: var(--ink-faint); font-weight: var(--fw-regular); }
+.cooks { margin: 16px 2px 0; font-size: 14.5px; color: var(--ink-muted); }
+.sub .ballot { margin-top: 18px; }
+.ballot h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 10px; font-size: 18px; font-weight: var(--fw-regular); color: var(--ink); letter-spacing: 0; }
+.cnt { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink-faint); font-weight: var(--fw-regular); }
 .plate { padding: 4px 6px; border-radius: var(--radius-surface); background: var(--surface-sunken); transition: opacity .4s; }
 .plate.closed { opacity: .62; }
 .plate .empty { padding: 18px 10px; }
 .seal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 14px; padding: 0 2px; }
-.seal .muted { font-size: 13.5px; }
 .sealed { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-medium); }
 .sealed .icon { color: var(--ink-muted); }
-.sub .wish { margin-top: 34px; }
-.wl li { display: flex; align-items: center; gap: 4px; min-height: 54px; padding-left: 2px; border-top: 1px solid var(--line); }
-.wl li:last-child { border-bottom: 1px solid var(--line); }
-.wl .nm { flex: 1; font-size: 16px; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
-.wl .link { font-size: 14.5px; padding: 0 6px; }
+.fixedk { display: flex; gap: 10px; margin-top: 18px; padding: 18px 16px; border-radius: var(--radius-surface); background: var(--surface-sunken); }
+.fixedk .pin { margin-top: 5px; color: var(--ink-faint); }
+.fixedk b { display: block; font-size: 22px; font-weight: var(--fw-regular); }
+.fixedk span:not(.pin) { display: block; margin-top: 4px; font-size: 14.5px; color: var(--ink-muted); }
+/* Wunschzettel: zu, bis man ihn braucht. Offen: kleine Zettel-Chips; Antippen legt das Gericht auf die Wahl. */
+.sub .drawer { margin-top: 30px; border-top: 1px solid var(--line); }
+.drawer-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 50px; padding: 0 2px; color: var(--ink-muted); font-size: 15px; }
+.drawer-h .icon { margin-left: auto; color: var(--touch-ink); transform: rotate(90deg); transition: transform var(--motion-unfold) var(--ease-out); }
+.drawer.open .drawer-h .icon { transform: rotate(-90deg); }
+.wchips { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 8px; animation: unfold var(--motion-unfold) var(--ease-out); }
+.wchip { display: inline-flex; align-items: center; min-height: 40px; border-radius: 10px; background: var(--surface-overlay); box-shadow: 0 0 0 1px var(--line), var(--shadow-soft); font-size: 15px; }
+.wchip .wn { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px 0 9px; color: var(--ink); }
+.wchip span.wn { padding-left: 12px; color: var(--ink-muted); }
+.wchip .wn .icon { color: var(--touch-ink); }
+.wchip .wn:active { transform: scale(.96); }
+.wchip .wx { width: 34px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; margin-left: -6px; color: var(--ink-faint); }
 .x.del { color: var(--ink-muted); }
+.rk.arrive { animation: arrive .9s var(--ease-out); }
+@keyframes arrive { from { opacity: 0; transform: translateY(-14px) scale(.98); background: color-mix(in srgb, var(--glow) 35%, transparent); } 40% { opacity: 1; } }
+/* Funken beim Freischaufeln */
+.spark { position: fixed; z-index: var(--layer-overlay); width: 7px; height: 7px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--glow) 70%, transparent); pointer-events: none; }
 
 /* ---------- + Idee: Blatt ---------- */
 .scrim { position: fixed; inset: 0; z-index: var(--layer-overlay); background: var(--scrim); animation: fade .2s; }
@@ -255,7 +269,7 @@ button.cell:active { transform: scale(.97); }
 
 @media (max-width: 360px) { .cell { padding: 8px 7px; } .cell:has(.pin) { padding-top: 20px; } .day { font-size: 13px; } .h { padding-left: 6px; } }
 @media (prefers-reduced-motion: reduce) {
-  .sheet, .scrim, .note, .row-edit, .kfold, .tb.on .ind { animation: fade .15s !important; }
+  .sheet, .scrim, .note, .row-edit, .kfold, .tb.on .ind, .wchips, .rk.arrive { animation: fade .15s !important; }
   .grid { transition: opacity .2s !important; }
   .hand .jk, .mine > .icon, .rk-main > .icon { transition: none; }
 }
