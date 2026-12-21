@@ -246,7 +246,7 @@ test('Ein Gericht, mehrere Mahlzeiten: Wunschzettel immer, Stimmen je Mahlzeit g
 
 test('Ergebnis-Stufen: jede mögliche Punktsumme', () => {
   const at = (sum) => L.level(sum / 6);
-  const want = { star: [9, 10, 11, 12], glow: [7, 8], lit: [4, 5, 6], red: [1, 2, 3], cold: [-3, -2, -1, 0], flake: [-4, -5, -6, -36] };
+  const want = { star: [9, 10, 11, 12], glow: [7, 8], lit: [4, 5, 6], red: [2, 3], cold: [-2, -1, 0, 1], flake: [-3, -4, -5, -6, -36] };
   for (const [l, sums] of Object.entries(want)) for (const s of sums) assert.equal(at(s), l, `Summe ${s}`);
   const all = (v) => L.level(L.ideaStats(act('x'), Object.fromEntries(P.map((p) => [p, { x: v }])), P).score);
   assert.deepEqual([2, 1, 0, -1].map(all), ['star', 'lit', 'cold', 'flake'], 'alle gleich bewertet = Symbol dieser Bewertung');
