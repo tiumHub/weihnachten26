@@ -252,6 +252,15 @@ test('Ergebnis-Stufen: jede mögliche Punktsumme', () => {
   assert.deepEqual([2, 1, 0, -1].map(all), ['star', 'lit', 'cold', 'flake'], 'alle gleich bewertet = Symbol dieser Bewertung');
 });
 
+test('Ergebnis-Stufen: Liste absteigend, jede Grenze gehört zur besseren Stufe', () => {
+  L.LEVELS.forEach(([name, from], k) => {
+    if (k) assert.ok(from < L.LEVELS[k - 1][1], name);
+    if (from === -Infinity) return;
+    assert.equal(L.level(from), name);
+    assert.equal(L.level(from - .001), L.LEVELS[k + 1][0]);
+  });
+});
+
 // ---------- Stresstest: Grenzen und Extremfälle ----------
 test('Stress: Quote genau an den Grenzen (1 + je volle 10)', () => {
   for (const [k, q] of [[0, 1], [1, 1], [9, 1], [10, 2], [19, 2], [20, 3], [25, 3], [200, 21]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);

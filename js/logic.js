@@ -51,8 +51,9 @@ export function ideaStats(idea, votes, persons) {
 /** Ergebnis-Stufe zum Durchschnitt (nur Anzeige, feiner als die vier Bewertungen). Summe der 6 Stimmen:
  *  star ab 9 · glow 7–8 · lit 5–6 (alle „gern“ = 6) · red 2–4 · cold 0–1 (alle „egal“ = 0) · flake unter 0 (mehr dagegen als dafür).
  *  Die Grenzen liegen zwischen zwei möglichen Durchschnitten (Sechstel), darum entscheidet nie eine Rundung. */
-export const level = (score) =>
-  score >= 1.5 ? 'star' : score >= 1.1 ? 'glow' : score >= .7 ? 'lit' : score >= .3 ? 'red' : score >= -.1 ? 'cold' : 'flake';
+/** [Stufe, ab welchem Durchschnitt], beste zuerst. Auch die Übersicht im Reiter Mehr liest hieraus. */
+export const LEVELS = [['star', 1.5], ['glow', 1.1], ['lit', .7], ['red', .3], ['cold', -.1], ['flake', -Infinity]];
+export const level = (score) => LEVELS.find(([, from]) => score >= from)[0];
 
 /** Sortierfunktion auf Stats-Objekten: Punktzahl, weniger Vetos, weniger 👎, mehr 🤩, Name. */
 export const compareRank = (a, b) =>

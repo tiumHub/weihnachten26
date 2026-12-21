@@ -430,10 +430,7 @@ function closeZoom() {
 
 // ---------- Rangliste (Übersicht und Küche gleich) ----------
 // Maß für die Stärke: sechs Stufen (L.level). Zwei davon leuchten: brennende Kerze mit Schein und Stern.
-const measure = s => {
-  const l = L.level(s.score);
-  return `<span class="meas${l === 'glow' || l === 'star' ? ' glow' : ''}" data-l="${l}">${symbolSVG(l === 'glow' ? 'lit' : l, 26)}</span>`;
-};
+const levelSym = l => `<span class="meas${l === 'glow' || l === 'star' ? ' glow' : ''}" data-l="${l}">${symbolSVG(l === 'glow' ? 'lit' : l, 26)}</span>`;
 // Wer hat schon bewertet? Nur ob, nie was.
 function whoRated(id) {
   const yes = PERSONS.filter(p => V()[p.id]?.[id] !== undefined), no = PERSONS.filter(p => !yes.includes(p));
@@ -448,7 +445,7 @@ function rankItem(s, mealId, inKitchen, top) {
     inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${dish}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
     isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${dish}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
-  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}">${measure(s)}<span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
+  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}">${levelSym(L.level(s.score))}<span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
     ${open ? `<div class="kfold">${whoRated(id)}${acts ? `<div class="kacts">${acts}</div>` : ''}</div>` : ''}</li>`;
 }
 
@@ -458,17 +455,16 @@ function renderVotes() {
   const byId = new Map(ideas().map(i => [i.id, i]));
   const rated = Object.keys(my).map(k => L.entryOf(k, byId)).filter(Boolean);
   const order = v => (v === 'J' ? 9 : -v);
-  const rows = type => rated.filter(i => i.type === type).sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
+  const sorted = l => l.sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
   const f = free();
   const bud = L.budget(ideas(), V());
   const hand = `<span class="vleft">${f ? t('vetoLeft', { f, b: bud }) : t('noVeto')}</span>` + (f ? Array.from({ length: Math.min(f, 3) }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '');
   const row = i => {
     const v = my[i.id];
     const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
-    if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 13)}${mark}</span></div></li>`;
+    if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${mark}</span></div></li>`;
     const open = S.open === i.id;
-    const at = i.meal && meal(i.meal) ? `<small class="at">${mealLabel(meal(i.meal))}</small>` : '';
-    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}${at}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
+    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
       ${open ? `<div class="row-edit">
         <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
         <button class="rb${v === 'J' ? ' pick' : ''}${v !== 'J' && !f ? ' off' : ''}" data-a="change" data-v="J" data-id="${i.id}"><span class="ic">${jokerSVG(26)}</span><small>${t('vJ')}</small></button></div>
@@ -476,11 +472,12 @@ function renderVotes() {
         ${S.ask === i.id ? `<div class="note"><p>${t('vetoInfo').replace('{s}', votesLink(true))}</p><button class="pill ghost" data-a="vetoGo" data-v="${i.id}">${t('play')}</button></div>` : ''}
         ${S.ask === 'none:' + i.id ? `<div class="note"><p>${t('noJokerHere')}</p></div>` : ''}</div>` : ''}</li>`;
   };
-  const sec = (type, title) => { const l = rows(type); return l.length ? `<section><h2>${icon(type === 'act' ? 'straw' : 'plate', 16)}${title}</h2><ul class="rows ${type}">${l.map(row).join('')}</ul></section>` : ''; };
+  // Eine Liste je Termin in Zeitfolge, danach die Aktivitäten. Auch von der Wahl Genommenes bleibt bei seinem Termin.
+  const sec = (type, title, list, closed) => (list.length ? `<section><h2>${title}${closed ? icon('lock', 14) : ''}</h2><ul class="rows ${type}">${sorted(list).map(row).join('')}</ul></section>` : '');
   const before = $('.bar-top .hand') ? handSnap($('.bar-top')) : [];
   put($('#app'), `<main class="sub">
     <header class="bar-top"><h1>${t('votes')}</h1><div class="hand small">${hand}</div></header>
-    ${rated.length ? sec('food', t('dishes')) + sec('act', t('acts')) : S.seen ? `<p class="muted">${t('none')}</p>` : ''}
+    ${rated.length ? MEALS.map(m => sec('food', mealLabel(m), rated.filter(i => i.meal === m.id), isClosed(m.id))).join('') + sec('act', t('acts'), rated.filter(i => i.type === 'act')) : S.seen ? `<p class="muted">${t('none')}</p>` : ''}
   </main>`);
   handMove($('#app'), before, 'votes');
 }
@@ -530,7 +527,19 @@ function renderMore() {
     <header class="bar-top"><h1>${t('more')}</h1></header>
     <section class="mrow"><h2>${t('person')}</h2><div class="line"><span class="big-name">${esc(personName(S.me))}</span><button class="link" data-a="switch">${t('switch')}</button></div></section>
     <section class="mrow"><h2>${t('language')}</h2>${langSwitch()}</section>
+    ${ratingInfo()}
   </main>`);
+}
+// Bewertung auf einen Blick: zwei Skalen, beide von links (dagegen) nach rechts (dafür).
+// Oben was eine Stimme zählt, unten welches Symbol der Schnitt ergibt. Die Zahlen kommen aus der Logik.
+function ratingInfo() {
+  const num = n => String(n).replace('-', '−').replace('.', ',');
+  const votes = ['J', -1, 0, 1, 2].map(v => `<li><span class="ic">${v === 'J' ? jokerSVG(26) : symbolSVG(v, 34)}</span><b>${L.VALUE[v] > 0 ? '+' : ''}${num(L.VALUE[v])}</b><small>${t('v' + v)}</small></li>`).join('');
+  const levels = [...L.LEVELS].reverse().map(([l, from]) => `<li data-l="${l}">${levelSym(l)}<i></i>${from > -Infinity ? `<b>${num(from)}</b>` : ''}</li>`).join('');
+  return `<section class="mrow info"><h2>${t('rating')}</h2>
+    <h3>${t('yourVote')}</h3><ul class="pts">${votes}</ul>
+    <h3>${t('result')}</h3><ul class="lv">${levels}</ul>
+    <div class="rules">${['ruleOpen', 'ruleAnon', 'ruleVeto'].map(k => `<p>${t(k)}</p>`).join('')}</div></section>`;
 }
 
 // ---------- + Idee ----------
