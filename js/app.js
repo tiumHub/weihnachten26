@@ -567,10 +567,12 @@ function playVeto(id, fromEl) {
     setTimeout(() => { S.busy = false; render(); }, 640);
   };
 }
+// Hinweis samt Knopf ins Bild holen, falls er unter der Leiste landet
+const showNote = () => requestAnimationFrame(() => $('.note')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
 function wantVeto(id, el) {
-  if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); return render(); }
+  if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); render(); return showNote(); }
   // Erklärung, solange die Person noch kein Veto gesetzt hat (steht in der Datenbank: gilt auf jedem Gerät und nach einem Reset wieder)
-  if (!L.myVetos(S.me, ideas(), V())) { S.ask = id; return render(); }
+  if (!L.myVetos(S.me, ideas(), V())) { S.ask = id; render(); return showNote(); }
   playVeto(id, el);
 }
 
