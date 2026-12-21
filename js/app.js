@@ -545,7 +545,6 @@ function rate(id, v, btn) {
   setTimeout(() => { S.busy = false; render(); setTimeout(() => { if (S.pop === id) S.pop = null; }, 900); }, reduced ? 220 : 540);
 }
 function playVeto(id, fromEl) {
-  localStorage.setItem('wn.vetoSeen.' + S.me, '1');
   S.ask = null;
   const card = $('#stage .vcard');
   if (route().v !== 'home' || !card || !fromEl) { setVote(id, 'J'); render(); return; }
@@ -567,7 +566,8 @@ function playVeto(id, fromEl) {
 }
 function wantVeto(id, el) {
   if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); return render(); }
-  if (!localStorage.getItem('wn.vetoSeen.' + S.me)) { S.ask = id; return render(); }
+  // Erklärung, solange die Person noch kein Veto gesetzt hat (steht in der Datenbank: gilt auf jedem Gerät und nach einem Reset wieder)
+  if (!L.myVetos(S.me, ideas(), V())) { S.ask = id; return render(); }
   playVeto(id, el);
 }
 
