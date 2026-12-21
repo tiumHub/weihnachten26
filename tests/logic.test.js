@@ -230,3 +230,59 @@ test('Wunschzettel: Vorlage bleibt, Kopien je Mahlzeit stehen getrennt zur Wahl'
   assert.deepEqual(L.mealRanking('m1', ideas, votes, P).map((s) => s.idea.id), ['c1']);
   assert.deepEqual(L.mealRanking('m5', ideas, votes, P), []);
 });
+
+// ---------- Stresstest: Grenzen und Extremfälle ----------
+test('Stress: Quote genau an den Grenzen 8/9/16/17/0', () => {
+  for (const [k, q] of [[0, 1], [1, 1], [8, 1], [9, 2], [16, 2], [17, 3], [200, 25]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);
+});
+
+test('Stress: freies Kontingent wird nie negativ, auch wenn Ideen wegfallen', () => {
+  const ideas = many(17), votes = { mama: { a0: 'J', a1: 'J', a2: 'J' } };
+  assert.equal(L.freeVetos('mama', ideas, votes), 0);
+  const fewer = ideas.slice(0, 3); // 14 Ideen gelöscht -> Quote 1, Mama hält 3
+  assert.equal(L.budget(fewer, votes), 3);
+  for (const p of P) assert.ok(L.freeVetos(p, fewer, votes) >= 0, p);
+  assert.equal(L.freeVetos('papa', fewer, votes), 3, 'alle anderen bekommen ebenfalls 3');
+});
+
+test('Stress: Vetos auf nicht existierenden Ideen zählen nicht', () => {
+  assert.equal(L.myVetos('mama', many(2), { mama: { ghost: 'J', a0: 'J' } }), 1);
+});
+
+test('Stress: 1 Veto gegen 3x unbedingt ergibt Gleichstand 0, dann entscheidet weniger Vetos', () => {
+  const a = act('A'), b = act('B');
+  const votes = { mama: { A: 'J', B: 0 }, papa: { A: 2 }, julien: { A: 2 }, yannick: { A: 2 } };
+  const r = L.rank([a, b], votes, P);
+  assert.equal(r[0].score, 0); assert.equal(r[1].score, 0);
+  assert.equal(r[0].idea.id, 'B', 'ohne Veto vorne');
+});
+
+test('Stress: alle 6 legen ein Veto auf dieselbe Idee', () => {
+  const a = act('A'); const votes = Object.fromEntries(P.map(p => [p, { A: 'J' }]));
+  const s = L.rank([a], votes, P)[0];
+  assert.equal(s.score, -6); assert.equal(s.vetos, 6);
+  assert.equal(L.budget([a], votes), 1);
+  for (const p of P) assert.equal(L.freeVetos(p, [a], votes), 0);
+});
+
+test('Stress: Veto auf Kopie - abgenommen, abgeschlossen, Vorlage gelöscht', () => {
+  const w = food('w', []), c1 = food('c1', [], { from: 'w', for: 'm1' }), c2 = food('c2', ['m2'], { from: 'w', for: 'm2' });
+  const votes = { mama: { c1: 'J', c2: 'J' } };
+  assert.equal(L.myVetos('mama', [w, c1, c2], votes), 2, 'abgenommene Kopie zählt weiter');
+  assert.ok(L.frozen(c2, { m2: true }), 'abgeschlossen = eingefroren');
+  assert.equal(L.myVetos('mama', [c1, c2], votes), 2, 'Vorlage gelöscht: Kopien und Vetos bleiben');
+  assert.equal(L.copyFor([c1, c2], 'w', 'm1')?.id, 'c1', 'Kopie wird auch ohne Vorlage gefunden');
+  assert.deepEqual(L.wishlist([c1, c2]), [], 'ohne Vorlage kein Zettel mehr');
+});
+
+test('Stress: abgenommene Kopie zählt nicht zur Quote, ihr Veto aber schon', () => {
+  const ideas = [...many(8), food('c', [], { from: 'w', for: 'm1' })];
+  assert.equal(L.budget(ideas, {}), 1);
+  assert.equal(L.freeVetos('mama', ideas, { mama: { c: 'J' } }), 0);
+});
+
+test('Stress: ungültige Werte in der Datenbank werden ignoriert', () => {
+  const a = act('A');
+  const s = L.rank([a], { mama: { A: 5 }, papa: { A: 'X' }, julien: { A: null }, yannick: { A: '2' } }, P)[0];
+  assert.ok(Number.isFinite(s.score), 'Punktzahl bleibt Zahl');
+});

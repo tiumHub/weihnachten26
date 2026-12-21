@@ -1,5 +1,6 @@
 // Test-Datenbank im Speicher (nur ?mock). Gleiche Schnittstelle wie db.js.
 // ?mock=empty: keine Ideen · ?mock=done: "me" hat alles bewertet
+// Stresstests: ?mock=stress (200 Ideen, Extremnamen) · ?mock=veto (Kontingent-Grenzen) · ?mock=one · ?mock=closed
 export let uid = 'mock-uid';
 let onError = () => {};
 export const setOnError = f => { onError = f; };
@@ -21,7 +22,8 @@ const seed = [
   ['Fondue moitié-moitié', 'food', ['m5'], 'julien', 0, 'i10', 'm5'],
 ];
 const st = { ideas: [], votes: {}, closed: {} };
-if (mode !== 'empty') {
+const SCEN = ['empty', 'stress', 'veto', 'one', 'closed'];
+if (!SCEN.includes(mode)) {
   seed.forEach(([name, type, meals, by, u, from, f], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000, ...(from ? { from, for: f } : {}) }));
   const vals = [2, 1, 0, -1, 1, 2, 1, 0];
   for (const p of ['maman', 'papa', 'julien', 'yannick', 'helene']) {
@@ -31,6 +33,40 @@ if (mode !== 'empty') {
   st.votes.julien.i0 = 'J';
   st.votes.etienne = { i5: 2 };
   if (mode === 'done') { const me = localStorage.getItem('wn.me') || 'etienne'; st.votes[me] = {}; st.ideas.forEach((x, i) => { if (x.type === 'act' || x.meals.length) st.votes[me][x.id] = [2, 1, 0][i % 3]; }); }
+}
+
+// ---------- Stress-Szenarien ----------
+const P5 = ['maman', 'papa', 'julien', 'yannick', 'helene'], ALL = [...P5, 'etienne'], MS = ['m1', 'm2', 'm3', 'm4', 'm5'];
+let k = 0;
+const add = (name, type, meals = [], by = 'maman', o = {}) => { const id = 's' + k; st.ideas.push({ id, name, type, meals, by, uid: 'other', createdAt: T0 + k++ * 1000, ...o }); return id; };
+if (mode === 'stress') {
+  const odd = ['Rindsrouladen mit Rotkohl und Klößen nach Omas Originalrezept', 'Donaudampfschifffahrtsgesellschaftskapitänsmütze', 'Fondue 🧀🔥', '<img src=x onerror=alert(1)>', 'Fondue moitié-moitié', 'Fondue moitié-moitié', 'Bûche de Noël aux marrons glacés', 'Ä', 'x'.repeat(60)];
+  const orig = [];
+  for (let i = 0; i < 60; i++) orig.push(add(odd[i] ?? `Gericht ${i + 1}`, 'food', [], P5[i % 5]));
+  for (let i = 0; i < 80; i++) { const m = MS[i % 5], o = orig[(i * 7) % 60], src = st.ideas.find(x => x.id === o); add(src.name, 'food', [m], src.by, { from: o, for: m }); }
+  const actOdd = ['Schlittschuhlaufen auf dem zugefrorenen See hinter der Kirche', 'Weihnachtsmarktbesuchmitglühweinundbratwurst', '🎄🎁✨'];
+  for (let i = 0; i < 60; i++) add(actOdd[i] ?? `Aktivität ${i + 1}`, 'act', [], P5[i % 5]);
+  for (const p of P5) { st.votes[p] = {}; st.ideas.forEach((x, i) => { if ((x.meals.length || x.type === 'act') && (i + p.length) % 3) st.votes[p][x.id] = [2, 1, 0, -1][(i * p.length) % 4]; }); }
+  st.votes.etienne = {};
+}
+if (mode === 'veto') {
+  // 9 zur Wahl (Quote 2). Yannick hat 3 Vetos (eins auf abgenommener Kopie, eins auf abgeschlossener Mahlzeit) -> Kontingent 3 für alle.
+  const w = add('Lasagne', 'food');
+  const off = add('Lasagne', 'food', [], 'julien', { from: w, for: 'm1' });
+  const shut = add('Gans', 'food', ['m2'], 'maman');
+  const live = ['Raclette', 'Fondue', 'Crêpes'].map((n, i) => add(n, 'food', [MS[(i + 2) % 5]], P5[i]));
+  const acts = ['Spaziergang', 'Kino', 'Spieleabend', 'Kirche', 'Schlitten'].map((n, i) => add(n, 'act', [], P5[i]));
+  st.closed.m2 = true;
+  st.votes = Object.fromEntries(ALL.map(p => [p, {}]));
+  st.votes.yannick = { [off]: 'J', [shut]: 'J', [live[0]]: 'J' };
+  st.votes.maman = { [live[1]]: 'J', [acts[0]]: 'J' };
+  st.votes.etienne = { ghost: 'J' };
+}
+if (mode === 'one') { add('Spaziergang', 'act'); st.votes = Object.fromEntries(ALL.map(p => [p, {}])); }
+if (mode === 'closed') {
+  MS.forEach((m, i) => { add(['Raclette', 'Fondue', 'Crêpes', 'Gans', 'Pasta'][i], 'food', [m], P5[i]); st.closed[m] = true; });
+  add('Spaziergang', 'act'); add('Kino', 'act');
+  st.votes = Object.fromEntries(ALL.map((p, j) => [p, Object.fromEntries(st.ideas.map((x, i) => [x.id, [2, 1, 0, -1][(i + j) % 4]]))]));
 }
 
 let cb;
@@ -52,4 +88,6 @@ export function vote(p, id, v) { (st.votes[p] ??= {})[id] = v; later(); }
 export function unvote(p, id) { delete st.votes[p]?.[id]; later(); }
 export function setClosed(m, c) { if (c) st.closed[m] = true; else delete st.closed[m]; later(); }
 export async function claimAdmin(code) { return code === 'test'; }
+// Test-Griff für automatische Tests: Änderungen „von anderen Geräten“ simulieren
+if (mode !== null) window.__mock = { st, emit: later };
 export async function checkAdmin() { return localStorage.getItem('wn.admin') === '1'; }
