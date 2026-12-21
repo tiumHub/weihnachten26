@@ -44,7 +44,9 @@ const cards = () => (isAdm() ? [] : L.myCards(ideas(), V(), S.me, S.data.closed)
 const free = () => Math.max(0, L.freeVetos(S.me, ideas(), V()));
 const myMeals = () => (isAdm() ? MEALS : mealsOf(S.me));
 const isClosed = m => !!S.data.closed[m];
-const canDel = i => L.canDelete(i, V(), db.uid, isAdm());
+const canDel = i => L.canDelete(i, V(), db.uid, isAdm(), S.me);
+// Verweis auf den Reiter Stimmen mitten im Satz (auf der Seite Stimmen selbst nur das Wort)
+const votesLink = here => (here ? `<b>${t('votes')}</b>` : `<button class="link inl" data-a="tabgo" data-v="votes">${t('votes')}</button>`);
 const names = ids => ids.map(p => esc(personName(p))).join(' &amp; ');
 
 const mealLabel = m => `${t('date', m.day)} ${t(m.slot)}`;
@@ -121,7 +123,7 @@ function renderChrome(page) {
   if (!f) { f = document.createElement('button'); f.id = 'fab'; f.className = 'fab'; f.dataset.a = 'add'; document.body.append(f); }
   f.dataset.where = page;
   put(f, `${icon('plus', 22)}<span>${t('idea')}</span>`);
-  f.hidden = isAdm() || !(page === 'home' || page === 'kitchen');
+  f.hidden = isAdm() || !(page === 'home' || page === 'kitchen') || (page === 'home' && !!S.ask); // Veto-Erklärung offen: Knopf tritt zurück
 }
 
 const langSwitch = () => `<div class="seg lang">${['de', 'fr'].map(l => `<button class="${l === lang ? 'on' : ''}" data-a="lang" data-v="${l}" aria-pressed="${l === lang}">${l === 'de' ? 'Deutsch' : 'Français'}</button>`).join('')}</div>`;
@@ -174,8 +176,8 @@ function renderStage(cs) {
   const before = handSnap(st);
   const prevCount = st.querySelector('.count')?.textContent;
   const note = S.ask === c.id
-    ? `<div class="note">${t('vetoInfo')}<button class="pill ghost" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
-    : S.ask === 'none' ? `<div class="note">${t('noJoker')}<button class="link" data-a="tabgo" data-v="votes">${icon('votes', 18)}<span>${t('votes')}</span></button></div>` : '';
+    ? `<div class="note"><p>${t('vetoInfo').replace('{s}', votesLink())}</p><button class="pill ghost" data-a="vetoGo" data-v="${c.id}">${t('play')}</button></div>`
+    : S.ask === 'none' ? `<div class="note"><p>${t('noJoker').replace('{s}', votesLink())}</p></div>` : '';
   put(st, `<div class="stack">
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
@@ -219,17 +221,46 @@ function handMove(root, before, key) {
 // Freigeschaufelt: ein kurzer Funkenregen vom Baum über die Übersicht.
 function celebrate() {
   const tr = $('#tree')?.getBoundingClientRect();
-  if (!tr || reduced) return;
-  for (let i = 0; i < 18; i++) {
+  if (tr) sparks(tr.left + tr.width / 2, tr.top + 14, 18, 1);
+}
+function sparks(x, y, n, size) {
+  if (reduced) return;
+  for (let i = 0; i < n; i++) {
     const sp = document.createElement('span');
     sp.className = 'spark';
-    Object.assign(sp.style, { left: tr.left + tr.width / 2 + 'px', top: tr.top + 14 + 'px' });
+    Object.assign(sp.style, { left: x + 'px', top: y + 'px' });
     document.body.append(sp);
-    const a = (Math.PI * (i / 17)) + (Math.random() - .5) * .3, d = 90 + Math.random() * 130;
+    const a = size < 1 ? (2 * Math.PI * i / n) : (Math.PI * (i / (n - 1))) + (Math.random() - .5) * .3, d = (90 + Math.random() * 130) * size;
     sp.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.4)' }, { opacity: 1, offset: .15 },
       { opacity: 0, transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d * 1.3 + 60}px)) scale(1)` }],
-    { duration: 1100 + Math.random() * 500, delay: i * 25, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards' }).onfinish = () => sp.remove();
+    { duration: (1100 + Math.random() * 500) * (size < 1 ? .6 : 1), delay: i * 25, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards' }).onfinish = () => sp.remove();
   }
+}
+
+// Belohnung für eine neue Idee: eine leuchtende Kugel fliegt vom Knopf in den Baum und wird dort zur Kugel.
+function flyToTree(id, from) {
+  const tgt = $(`#tree .it[data-id="${CSS.escape(id)}"]`);
+  if (!tgt || reduced || !from) return;
+  const to = tgt.getBoundingClientRect();
+  const fx = from.left + from.width / 2, fy = from.top + from.height / 2;
+  const tx = to.left + to.width / 2, ty = to.top + to.height / 2;
+  tgt.style.opacity = '0';
+  const orb = document.createElement('span');
+  orb.className = 'orb';
+  Object.assign(orb.style, { left: fx + 'px', top: fy + 'px' });
+  document.body.append(orb);
+  const dx = tx - fx, dy = ty - fy;
+  orb.animate([
+    { transform: 'translate(-50%,-50%) scale(.4)', opacity: 0 },
+    { transform: 'translate(-50%,-50%) scale(1.5)', opacity: 1, offset: .15 },
+    { transform: `translate(calc(-50% + ${dx * .45}px), calc(-50% + ${dy * .45 - 90}px)) scale(1.2)`, offset: .55 },
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)` },
+  ], { duration: 900, easing: 'cubic-bezier(.45,0,.3,1)' }).onfinish = () => {
+    orb.remove();
+    tgt.style.opacity = '';
+    tgt.classList.remove('pop'); void tgt.getBoundingClientRect(); tgt.classList.add('pop');
+    sparks(tx, ty, 10, .35);
+  };
 }
 
 // Felder: jedes Feld öffnet sich (Zoom). Mahlzeiten sind vertiefte Flächen, Aktivitäten umrandete.
@@ -261,17 +292,18 @@ function actCell(covered) {
 function renderBoard(r, covered, reveal) {
   const b = $('#board');
   b.classList.toggle('covered', covered);
-  const rows = DAYS.map(d => {
-    const noon = MEALS.find(m => m.day === d && m.slot === 'noon');
-    const eve = MEALS.find(m => m.day === d && m.slot === 'eve');
-    const slot = s => { const m = s === 'noon' ? noon : eve; if (m) return mealCell(m, covered); const f = fixedOf(d, s); return f ? fixedCell(f, 'meal') : '<div class="cell none"></div>'; };
-    const fa = fixedOf(d, 'act');
-    const act = d === 25 ? actCell(covered) : d === 26 ? '' : fa ? fixedCell(fa, 'act') : '<div class="cell none"></div>';
-    return `<div class="day">${t('date', d)}</div>${slot('noon')}${slot('eve')}<i></i>${act}`;
+  // Zeit läuft von links nach rechts: Spalten = Tage, Zeilen = Mittag, Abend, Aktivität (abgesetzt).
+  const row = slot => `<div class="rl">${t(slot)}</div>` + DAYS.map(d => {
+    const m = MEALS.find(x => x.day === d && x.slot === slot);
+    if (m) return mealCell(m, covered);
+    const f = fixedOf(d, slot);
+    return f ? fixedCell(f, 'meal') : '<div class="cell none"></div>';
   }).join('');
+  const fa = fixedOf(DAYS[0], 'act');
+  const rows = row('noon') + row('eve') + `<i class="sp"></i><div class="rl">${t('act')}</div>${fa ? fixedCell(fa, 'act') : '<div class="cell none"></div>'}${actCell(covered)}`;
   const grid = $('#grid');
   const before = last.get(grid);
-  put(grid, `<div class="grid"><div></div><div class="h">${t('noon')}</div><div class="h">${t('eve')}</div><i></i><div class="h">${t('act')}</div>${rows}</div>`);
+  put(grid, `<div class="grid"><div></div>${DAYS.map(d => `<div class="h">${t('date', d)}</div>`).join('')}${rows}</div>`);
   if (last.get(grid) !== before) fitCells();
   grid.inert = covered;
   grid.setAttribute('aria-hidden', covered);
@@ -397,8 +429,8 @@ function renderVotes() {
         <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
         <button class="rb${v === 'J' ? ' pick' : ''}${v !== 'J' && !f ? ' off' : ''}" data-a="change" data-v="J" data-id="${i.id}"><span class="ic">${jokerSVG(26)}</span><small>${t('vJ')}</small></button></div>
         <button class="link" data-a="retract" data-v="${i.id}">${icon('undo', 16)}${t('retract')}</button>
-        ${S.ask === i.id ? `<div class="note">${t('vetoInfo')}<button class="pill" data-a="vetoGo" data-v="${i.id}">${t('play')}</button></div>` : ''}
-        ${S.ask === 'none:' + i.id ? `<div class="note">${t('noJoker')}</div>` : ''}</div>` : ''}</li>`;
+        ${S.ask === i.id ? `<div class="note"><p>${t('vetoInfo').replace('{s}', votesLink(true))}</p><button class="pill ghost" data-a="vetoGo" data-v="${i.id}">${t('play')}</button></div>` : ''}
+        ${S.ask === 'none:' + i.id ? `<div class="note"><p>${t('noJokerHere')}</p></div>` : ''}</div>` : ''}</li>`;
   };
   const sec = (type, title) => { const l = rows(type); return l.length ? `<section><h2>${icon(type === 'act' ? 'straw' : 'plate', 16)}${title}</h2><ul class="rows ${type}">${l.map(row).join('')}</ul></section>` : ''; };
   const before = $('.bar-top .hand') ? handSnap($('.bar-top')) : [];
@@ -489,10 +521,11 @@ function saveAdd() {
   const a = S.add; const name = a.name.trim().slice(0, 60);
   if (!name || !a.type) return;
   const meals = a.type === 'food' && a.dest !== 'wish' ? [a.dest] : [];
+  const from = $('#addGo')?.getBoundingClientRect();
   const id = db.addIdea({ name, type: a.type, meals, by: S.me });
-  S.pop = id;
+  S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
   history.back();
-  setTimeout(() => { if (S.pop === id) { S.pop = null; last.delete($('#tree')); render(); } }, 1200);
+  setTimeout(() => { flyToTree(id, from); showToast(`<span>${t('thanks')}</span>`, 2200); }, 60);
 }
 
 // ---------- Handlungen ----------
@@ -575,6 +608,7 @@ document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id =
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
+  if (route().v === 'f' && $('#zoomp') && !e.target.closest('#zoomp, #tabbar, #fab, #sheet, #toast')) { e.preventDefault(); return back(); }
   if (!b) return;
   const v = b.dataset.v, a = b.dataset.a;
   switch (a) {

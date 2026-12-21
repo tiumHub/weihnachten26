@@ -96,9 +96,11 @@ export function totalRatings(ideas, votes) {
 }
 
 /** Löschen: Admin immer; sonst eigene Idee (uid), die niemand bewertet hat. */
-export function canDelete(idea, votes, uid, isAdmin) {
+// Löschen darf der Admin, sonst nur, wer die Idee eingetragen hat: gleiches Gerät UND gleiche Person
+// (auf einem geteilten Handy darf Papa nicht Etiennes Ideen löschen).
+export function canDelete(idea, votes, uid, isAdmin, me) {
   if (isAdmin) return true;
-  if (idea.uid !== uid) return false;
+  if (idea.uid !== uid || (me !== undefined && idea.by !== me)) return false;
   return !Object.keys(votes ?? {}).some((p) => rating(votes, p, idea.id) !== undefined);
 }
 
