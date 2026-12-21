@@ -49,10 +49,10 @@ export function ideaStats(idea, votes, persons) {
 }
 
 /** Ergebnis-Stufe zum Durchschnitt (nur Anzeige, feiner als die vier Bewertungen). Summe der 6 Stimmen:
- *  star ab 9 · glow 7–8 · lit 4–6 (alle „gern“ = 6) · red 2–3 · cold −2–1 (alle „egal“ = 0) · flake darunter.
+ *  star ab 9 · glow 7–8 · lit 5–6 (alle „gern“ = 6) · red 2–4 · cold 0–1 (alle „egal“ = 0) · flake unter 0 (mehr dagegen als dafür).
  *  Die Grenzen liegen zwischen zwei möglichen Durchschnitten (Sechstel), darum entscheidet nie eine Rundung. */
 export const level = (score) =>
-  score >= 1.5 ? 'star' : score >= 1.1 ? 'glow' : score >= .6 ? 'lit' : score >= .2 ? 'red' : score >= -.4 ? 'cold' : 'flake';
+  score >= 1.5 ? 'star' : score >= 1.1 ? 'glow' : score >= .7 ? 'lit' : score >= .3 ? 'red' : score >= -.1 ? 'cold' : 'flake';
 
 /** Sortierfunktion auf Stats-Objekten: Punktzahl, weniger Vetos, weniger 👎, mehr 🤩, Name. */
 export const compareRank = (a, b) =>
