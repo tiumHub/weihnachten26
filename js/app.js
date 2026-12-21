@@ -87,7 +87,8 @@ function onRoute() {
 
 // ---------- Baum ----------
 function treeHTML(width) {
-  const list = [...ideas()].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const all = ideas(), live = new Set(all.filter(i => i.from && i.meals.length).map(i => i.from));
+  const list = all.filter(i => (i.from ? i.meals.length : !live.has(i.id))).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
   const orn = list.map(i => {
     const n = L.ratedCount(i.id, V(), PERSON_IDS);
     return { id: i.id, kind: i.type === 'act' ? 'straw' : 'ball', state: n === 0 ? 'matt' : n < 6 ? 'shine' : 'radiant', pop: i.id === S.pop };
@@ -424,7 +425,8 @@ function renderVotes() {
     const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
     if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 13)}${mark}</span></div></li>`;
     const open = S.open === i.id;
-    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
+    const at = i.type === 'food' && i.meals.length ? `<small class="at">${mealLabel(meal(i.meals[0]))}</small>` : '';
+    return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}${at}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
       ${open ? `<div class="row-edit">
         <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
         <button class="rb${v === 'J' ? ' pick' : ''}${v !== 'J' && !f ? ' off' : ''}" data-a="change" data-v="J" data-id="${i.id}"><span class="ic">${jokerSVG(26)}</span><small>${t('vJ')}</small></button></div>
@@ -465,7 +467,7 @@ function renderKitchen(sel) {
   const wish = L.wishlist(ideas());
   const drawer = !wish.length ? '' : `<section class="drawer${S.wishOpen ? ' open' : ''}">
       <button class="drawer-h" data-a="wishk" aria-expanded="${S.wishOpen}"><span>${t('wish')}</span><span class="cnt">${wish.length}</span>${icon('chevron', 12)}</button>
-      ${S.wishOpen ? `<div class="wchips">${wish.map(i => `<span class="wchip">${closed ? `<span class="wn">${esc(i.name)}</span>` : `<button class="wn" data-a="plate" data-v="${i.id}" data-m="${m.id}" aria-label="${esc(i.name)}: ${t('toBallot')}">${icon('plus', 15)}${esc(i.name)}</button>`}${canDel(i) ? `<button class="wx" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('trash', 15)}</button>` : ''}</span>`).join('')}</div>` : ''}
+      ${S.wishOpen ? `<div class="wchips">${wish.map(i => `<span class="wchip">${closed || L.copyFor(ideas(), i.id, m.id)?.meals.length ? `<span class="wn${closed ? '' : ' in'}">${closed ? '' : icon('check', 15)}${esc(i.name)}</span>` : `<button class="wn" data-a="plate" data-v="${i.id}" data-m="${m.id}" aria-label="${esc(i.name)}: ${t('toBallot')}">${icon('plus', 15)}${esc(i.name)}</button>`}${canDel(i) ? `<button class="wx" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('trash', 15)}</button>` : ''}</span>`).join('')}</div>` : ''}
     </section>`;
   put($('#app'), `<main class="sub">${top}${seg}
     <p class="cooks">${t('cook', names(m.team))}</p>
@@ -520,9 +522,10 @@ function renderSheet(first) {
 function saveAdd() {
   const a = S.add; const name = a.name.trim().slice(0, 60);
   if (!name || !a.type) return;
-  const meals = a.type === 'food' && a.dest !== 'wish' ? [a.dest] : [];
+  const dest = a.type === 'food' && a.dest !== 'wish' ? a.dest : null;
   const from = $('#addGo')?.getBoundingClientRect();
-  const id = db.addIdea({ name, type: a.type, meals, by: S.me });
+  const orig = db.addIdea({ name, type: a.type, meals: [], by: S.me });
+  const id = dest ? db.addIdea({ name, type: 'food', meals: [dest], by: S.me, from: orig, for: dest }) : orig;
   S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
   history.back();
   setTimeout(() => flyToTree(id, from), 60);
@@ -636,7 +639,12 @@ document.addEventListener('click', e => {
     case 'retract': S.open = null; S.ask = null; return setVote(v, null);
     case 'seg': return nav('kitchen:' + v, true);
     case 'wishk': S.wishOpen = !S.wishOpen; return render();
-    case 'plate': S.flash = v; setTimeout(() => { if (S.flash === v) S.flash = null; }, 1200); db.putOnMeal(v, b.dataset.m); undoStack.push(() => db.takeOffMeal(v, b.dataset.m)); return;
+    case 'plate': { const m = b.dataset.m, c = L.copyFor(ideas(), v, m), w = S.data.ideas.find(i => i.id === v);
+      if (!w) return;
+      const id = c ? c.id : db.addIdea({ name: w.name, type: 'food', meals: [m], by: isAdm() ? w.by : S.me, from: v, for: m });
+      if (c) db.putOnMeal(id, m);
+      S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
+      undoStack.push(() => db.takeOffMeal(id, m)); return; }
     case 'unplate': db.takeOffMeal(v, b.dataset.m); undoStack.push(() => db.putOnMeal(v, b.dataset.m)); return;
     case 'closeMeal': { const c = isClosed(v); db.setClosed(v, !c); undoStack.push(() => db.setClosed(v, c)); return; }
     case 'add': return openAdd(b.dataset.where);

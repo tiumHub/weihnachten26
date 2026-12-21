@@ -73,8 +73,13 @@ export const activityRanking = (ideas, votes, persons) =>
   rank(ideas.filter((i) => i.type === 'act'), votes, persons);
 
 /** Wunschzettel: Gerichte ohne Teller, älteste zuerst. */
+// Wunschzettel = alle Gerichte als Vorlage. Zur Wahl gestellt wird je Mahlzeit eine eigene Kopie (from = Vorlage, for = Mahlzeit),
+// die eigene Stimmen hat. Die Vorlage bleibt auf dem Wunschzettel und lässt sich bei weiteren Mahlzeiten zur Wahl stellen.
 export const wishlist = (ideas) =>
-  ideas.filter((i) => i.type === 'food' && i.meals.length === 0).sort((a, b) => a.createdAt - b.createdAt);
+  ideas.filter((i) => i.type === 'food' && i.meals.length === 0 && !i.from).sort((a, b) => a.createdAt - b.createdAt);
+
+/** Die Kopie einer Wunschzettel-Vorlage für eine Mahlzeit (auch wenn sie gerade von der Wahl genommen ist). */
+export const copyFor = (ideas, wishId, mealId) => ideas.find((i) => i.from === wishId && i.for === mealId);
 
 /** Wie viele der Personen haben die Idee bewertet. */
 export const ratedCount = (ideaId, votes, persons) =>
@@ -111,6 +116,7 @@ export function similar(name, ideas) {
   const q = norm(name ?? '');
   if (q.length < 2) return [];
   const hits = ideas.filter((i) => {
+    if (i.from) return false; // Kopien je Mahlzeit nicht doppelt nennen
     const n = norm(i.name);
     return n && (n.includes(q) || q.includes(n));
   });

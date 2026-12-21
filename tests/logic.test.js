@@ -217,3 +217,16 @@ test('similar: Akzente, Teilstrings, Limit, exakt zuerst', () => {
   assert.equal(r.length, 5);
   assert.equal(r[0].name, 'Salat');
 });
+
+test('Wunschzettel: Vorlage bleibt, Kopien je Mahlzeit stehen getrennt zur Wahl', () => {
+  const w = { id: 'w', type: 'food', meals: [], name: 'Raclette', createdAt: 1 };
+  const c1 = { id: 'c1', type: 'food', meals: ['m1'], name: 'Raclette', createdAt: 2, from: 'w', for: 'm1' };
+  const c5 = { id: 'c5', type: 'food', meals: [], name: 'Raclette', createdAt: 3, from: 'w', for: 'm5' };
+  const ideas = [w, c1, c5];
+  assert.deepEqual(L.wishlist(ideas).map((i) => i.id), ['w']);
+  assert.equal(L.copyFor(ideas, 'w', 'm5').id, 'c5');
+  assert.deepEqual(L.similar('Raclette', ideas).map((i) => i.id), ['w']);
+  const votes = { papa: { c1: 2 } };
+  assert.deepEqual(L.mealRanking('m1', ideas, votes, P).map((s) => s.idea.id), ['c1']);
+  assert.deepEqual(L.mealRanking('m5', ideas, votes, P), []);
+});

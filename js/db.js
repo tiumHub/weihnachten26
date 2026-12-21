@@ -53,9 +53,11 @@ export function start(onData) {
 }
 
 // Schreiben wartet nie auf den Server (Offline-Puffer); Fehler gehen an onError.
-export function addIdea({ name, type, meals = [], by }) {
+export function addIdea({ name, type, meals = [], by, from, for: forMeal }) {
   const ref = doc(collection(db, 'ideas'));
-  w(setDoc(ref, { name: name.trim(), type, meals, by, uid, createdAt: serverTimestamp() }));
+  const data = { name: name.trim(), type, meals, by, uid, createdAt: serverTimestamp() };
+  if (from) Object.assign(data, { from, for: forMeal });
+  w(setDoc(ref, data));
   return ref.id;
 }
 export const putOnMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayUnion(mealId) }));

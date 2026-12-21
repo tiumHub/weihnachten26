@@ -8,7 +8,7 @@ const mode = new URLSearchParams(location.search).get('mock');
 const T0 = Date.now() - 86400000;
 const seed = [
   ['Raclette', 'food', ['m5'], 'julien'],
-  ['Fondue moitié-moitié', 'food', ['m1', 'm5'], 'yannick'],
+  ['Fondue moitié-moitié', 'food', ['m1'], 'yannick', 0, 'i10', 'm1'],
   ['Rinderfilet mit Kartoffelgratin', 'food', ['m2'], 'maman'],
   ['Rehrücken mit Spätzle', 'food', ['m4'], 'julien'],
   ['Crêpes', 'food', ['m3'], 'helene'],
@@ -17,10 +17,12 @@ const seed = [
   ['Spieleabend', 'act', [], 'yannick'],
   ['Lasagne', 'food', [], 'etienne', 'mock-uid'],
   ['Bûche de Noël', 'food', [], 'maman'],
+  ['Fondue moitié-moitié', 'food', [], 'yannick'],
+  ['Fondue moitié-moitié', 'food', ['m5'], 'julien', 0, 'i10', 'm5'],
 ];
 const st = { ideas: [], votes: {}, closed: {} };
 if (mode !== 'empty') {
-  seed.forEach(([name, type, meals, by, u], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000 }));
+  seed.forEach(([name, type, meals, by, u, from, f], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000, ...(from ? { from, for: f } : {}) }));
   const vals = [2, 1, 0, -1, 1, 2, 1, 0];
   for (const p of ['maman', 'papa', 'julien', 'yannick', 'helene']) {
     st.votes[p] = {};
@@ -36,9 +38,9 @@ const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structure
 const later = () => queueMicrotask(emit);
 
 export function start(f) { cb = f; later(); }
-export function addIdea({ name, type, meals = [], by }) {
+export function addIdea({ name, type, meals = [], by, from, for: forMeal }) {
   const id = 'n' + Math.random().toString(36).slice(2, 8);
-  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now() });
+  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now(), ...(from ? { from, for: forMeal } : {}) });
   later();
   return id;
 }

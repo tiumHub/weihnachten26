@@ -200,6 +200,7 @@ button.cell:active { transform: scale(.97); }
 .rows li + li { border-top: 1px solid var(--line); }
 .row-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 4px 2px; text-align: left; font-size: 16px; }
 .row-main .nm { overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+.nm .at { display: block; margin-top: 1px; font-size: 13px; color: var(--ink-muted); }
 .mine { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .mine svg { width: 30px; height: 30px; overflow: visible; }
 .mine > .icon { color: var(--touch-ink); transform: rotate(90deg); transition: transform var(--motion-unfold); }
@@ -243,6 +244,8 @@ button.cell:active { transform: scale(.97); }
 .wchip { display: inline-flex; align-items: center; min-height: 40px; border-radius: 10px; background: var(--surface-overlay); box-shadow: 0 0 0 1px var(--line), var(--shadow-soft); font-size: 15px; }
 .wchip .wn { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px 0 9px; color: var(--ink); }
 .wchip span.wn { padding-left: 12px; color: var(--ink-muted); }
+.wchip span.wn.in { padding-left: 9px; }
+.wchip span.wn.in .icon { color: var(--ink-muted); }
 .wchip .wn .icon { color: var(--touch-ink); }
 .wchip .wn:active { transform: scale(.96); }
 .wchip .wx { width: 34px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; margin-left: -6px; color: var(--ink-faint); }
