@@ -1,16 +1,16 @@
 // Datenschicht: Firebase (Anonymous Auth + Firestore live, offline-gepuffert).
-const V = '13.5.1';
-const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
-const { getAuth, signInAnonymously, onAuthStateChanged } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
-const {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+import {
+  initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence,
+  signInAnonymously, onAuthStateChanged, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc,
   deleteField, serverTimestamp, arrayUnion, arrayRemove,
-} = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+} from '../lib/firebase.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// Nicht getAuth(): das lädt auf dem Handy zuerst Googles Login-Fenster (apis.google.com, iframe), das wir nie brauchen.
+// Gleiche Speicherorte in gleicher Reihenfolge wie bei getAuth, damit jedes Gerät seine bisherige Kennung (uid) behält.
+const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] });
 let db;
 try {
   db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
@@ -32,6 +32,8 @@ export function start(onData) {
     if (s.uid) return;
     uid = s.uid = user.uid;
     const once = new Set();
+    // Leerer Zwischenspeicher ist keine Antwort: erst der Server darf sagen, dass es nichts gibt
+    const real = snap => !(snap.empty && snap.metadata.fromCache);
     const loaded = k => { if (!once.has(k)) { once.add(k); s.loaded++; } };
     onSnapshot(collection(db, 'ideas'), snap => {
       s.ideas = snap.docs.map(d => {
@@ -39,11 +41,11 @@ export function start(onData) {
         return { id: d.id, ...x, meals: x.meals ?? [], createdAt: x.createdAt?.toMillis?.() ?? Date.now() };
       });
       s.pending = snap.metadata.hasPendingWrites;
-      loaded('ideas'); emit();
+      if (real(snap)) loaded('ideas'); emit();
     }, e => onData({ error: e }));
     onSnapshot(collection(db, 'votes'), snap => {
       s.votes = Object.fromEntries(snap.docs.map(d => [d.id, d.data().values ?? {}]));
-      loaded('votes'); emit();
+      if (real(snap)) loaded('votes'); emit();
     }, e => onData({ error: e }));
     onSnapshot(doc(db, 'state', 'meals'), d => {
       s.closed = d.exists() ? (d.data().closed ?? {}) : {};

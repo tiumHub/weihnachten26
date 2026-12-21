@@ -10,13 +10,17 @@ const qs = new URLSearchParams(location.search);
 const MOCK = qs.has('mock');
 if (qs.get('theme')) document.documentElement.dataset.theme = qs.get('theme');
 if (MOCK && qs.get('as')) localStorage.setItem('wn.me', qs.get('as'));
-const db = await import(MOCK ? './mock-db.js' : './db.js');
+// Die Datenschicht (Firebase, groß) kommt nach: Die Oberfläche steht sofort, siehe „Start“ ganz unten.
+let db = null;
 
 // ---------- Zustand ----------
 const S = {
   me: localStorage.getItem('wn.me'),           // Person-id oder 'admin'
   admin: localStorage.getItem('wn.admin') === '1', // dieses Gerät darf die Admin-Rolle annehmen
-  data: { ideas: [], votes: {}, closed: {} }, ready: false,
+  data: { ideas: [], votes: {}, closed: {} },
+  ready: false,        // Verbindung steht, Daten sind aktuell: ab jetzt darf geschrieben werden
+  seen: false,         // es gibt etwas zu zeigen (letzter Stand von diesem Gerät oder aktuelle Daten)
+  later: null,         // vor der Verbindung angetippt: wird gleich nachgeholt
   hidden: new Set(),   // gelöscht, Rückgängig läuft noch
   pick: null,          // Namenswahl
   ask: null,           // Veto-Erklärung (Eintrag-Schlüssel) oder 'none' / 'none:<schlüssel>'
@@ -46,7 +50,7 @@ const cards = () => (isAdm() ? [] : L.myCards(ideas(), V(), S.me, S.data.closed)
 const free = () => Math.max(0, L.freeVetos(S.me, ideas(), V()));
 const myMeals = () => (isAdm() ? MEALS : mealsOf(S.me));
 const isClosed = m => !!S.data.closed[m];
-const canDel = i => L.canDelete(i, V(), db.uid, isAdm(), S.me);
+const canDel = i => L.canDelete(i, V(), S.data.uid, isAdm(), S.me);
 // Verweis auf den Reiter Stimmen mitten im Satz (auf der Seite Stimmen selbst nur das Wort)
 const votesLink = here => (here ? `<b>${t('votes')}</b>` : `<button class="link inl" data-a="tabgo" data-v="votes">${t('votes')}</button>`);
 const names = ids => ids.map(p => esc(personName(p))).join(' &amp; ');
@@ -105,7 +109,7 @@ function treeHTML(width) {
 // ---------- Seiten ----------
 let current = null;
 function render() {
-  document.body.classList.toggle('loading', !S.ready);
+  document.body.classList.toggle('loading', !S.seen);
   if (!S.me) { renderWho(); return renderChrome('who'); }
   const r = route();
   let page = tabOf(r);
@@ -312,7 +316,7 @@ function mealCell(m, covered, i) {
   let body;
   if (m.brunch) body = `<span class="nm">${t('brunch')}</span>`;
   else {
-    const fav = !list.length ? '<span class="dash">–</span>' : covered ? PH : `<span class="nm">${esc(list[0].idea.name)}</span>`;
+    const fav = !S.seen ? PH : !list.length ? '<span class="dash">–</span>' : covered ? PH : `<span class="nm">${esc(list[0].idea.name)}</span>`;
     body = (m.lead ? `<span class="lead">${esc(tx(m.lead))}</span>` : '') + fav;
   }
   return `<button class="cell meal" data-a="zoom" data-v="${m.id}"><span class="in">${body}</span>${lock}</button>`;
@@ -323,7 +327,7 @@ function fixedCell(f, kind) {
 // Aktivitäten 25.–26.: die zwei besten sind gleichberechtigt, beide gleich groß.
 function actCell(covered) {
   const list = L.activityRanking(ideas(), V(), PERSON_IDS);
-  const body = !list.length ? '<span class="dash">–</span>' : covered ? PH + PH
+  const body = !S.seen ? PH + PH : !list.length ? '<span class="dash">–</span>' : covered ? PH + PH
     : list.slice(0, 2).map(s => `<span class="nm">${esc(s.idea.name)}</span>`).join('<span class="and"></span>');
   return `<button class="cell act span2" data-a="zoom" data-v="act"><span class="in">${body}</span></button>`;
 }
@@ -425,8 +429,11 @@ function closeZoom() {
 }
 
 // ---------- Rangliste (Übersicht und Küche gleich) ----------
-// Maß für die Stärke: das Symbol, das dem Familien-Durchschnitt entspricht.
-const measure = s => (s.score >= 1.25 ? 2 : s.score >= .5 ? 1 : s.score >= -.25 ? 0 : -1);
+// Maß für die Stärke: sechs Stufen (L.level). Zwei davon leuchten: brennende Kerze mit Schein und Stern.
+const measure = s => {
+  const l = L.level(s.score);
+  return `<span class="meas${l === 'glow' || l === 'star' ? ' glow' : ''}" data-l="${l}">${symbolSVG(l === 'glow' ? 'lit' : l, 26)}</span>`;
+};
 // Wer hat schon bewertet? Nur ob, nie was.
 function whoRated(id) {
   const yes = PERSONS.filter(p => V()[p.id]?.[id] !== undefined), no = PERSONS.filter(p => !yes.includes(p));
@@ -441,7 +448,7 @@ function rankItem(s, mealId, inKitchen, top) {
     inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${dish}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
     isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${dish}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
-  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
+  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}">${measure(s)}<span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
     ${open ? `<div class="kfold">${whoRated(id)}${acts ? `<div class="kacts">${acts}</div>` : ''}</div>` : ''}</li>`;
 }
 
@@ -473,7 +480,7 @@ function renderVotes() {
   const before = $('.bar-top .hand') ? handSnap($('.bar-top')) : [];
   put($('#app'), `<main class="sub">
     <header class="bar-top"><h1>${t('votes')}</h1><div class="hand small">${hand}</div></header>
-    ${rated.length ? sec('food', t('dishes')) + sec('act', t('acts')) : `<p class="muted">${t('none')}</p>`}
+    ${rated.length ? sec('food', t('dishes')) + sec('act', t('acts')) : S.seen ? `<p class="muted">${t('none')}</p>` : ''}
   </main>`);
   handMove($('#app'), before, 'votes');
 }
@@ -645,18 +652,31 @@ addEventListener('keydown', e => {
   }
 });
 document.addEventListener('input', e => { if (e.target.id === 'addName' && S.add) { S.add.name = e.target.value; renderSheet(); } });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'addForm') saveAdd(); });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'addForm') whenLive(() => S.add && saveAdd(), $('#addGo')); });
 
+// Schreiben geht erst, wenn die Verbindung steht (sonst träfe es veraltete Daten). Bis dahin merkt sich die App
+// den letzten Tipp und holt ihn nach; gibt es den Knopf dann nicht mehr (z. B. Idee gelöscht), verfällt er.
+const WRITES = new Set(['rate', 'veto', 'vetoGo', 'change', 'retract', 'plate', 'unplate', 'closeMeal', 'del']);
+function whenLive(fn, el) {
+  if (S.ready) return fn();
+  document.querySelector('.wait')?.classList.remove('wait');
+  el?.classList.add('wait');
+  S.later = fn;
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (route().v === 'f' && $('#zoomp') && !e.target.closest('#zoomp, #tabbar, #fab, #sheet, #toast')) { e.preventDefault(); return back(); }
   if (!b) return;
   const v = b.dataset.v, a = b.dataset.a;
+  if (!S.ready && WRITES.has(a)) {
+    const sel = '[data-a]' + ['a', 'v', 'id', 'm'].filter(k => k in b.dataset).map(k => `[data-${k}="${CSS.escape(b.dataset[k])}"]`).join('');
+    return whenLive(() => document.querySelector(sel)?.click(), b);
+  }
   switch (a) {
     case 'pick': S.pick = v; return renderWho();
-    case 'iam': S.me = S.pick; localStorage.setItem('wn.me', S.me); S.pick = null; S.covered = null; current = null; return render();
+    case 'iam': S.later = null; S.me = S.pick; localStorage.setItem('wn.me', S.me); S.pick = null; S.covered = null; current = null; return render();
     case 'lang': setLang(v); current = null; last.delete($('#app')); return render();
-    case 'switch': undoStack.length = 0; S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
+    case 'switch': S.later = null; undoStack.length = 0; S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
     case 'go': return nav(v);
     case 'tabgo': S.ask = null; return nav(v === 'home' ? '' : v, true);
     case 'back': return back();
@@ -692,28 +712,46 @@ document.addEventListener('click', e => {
 
 // ---------- Start ----------
 document.body.insertAdjacentHTML('afterbegin', snowHTML(15));
-db.setOnError?.(() => showToast(`<span>${t('error')}</span>`, 3500));
+
+// 1. Sofort den letzten Stand dieses Geräts zeigen. 2. Verbindung im Hintergrund aufbauen. 3. Aktuelle Daten übernehmen.
+const SNAP = MOCK ? (qs.has('snap') ? 'wn.data.mock' : null) : 'wn.data';
+try {
+  const d = SNAP && JSON.parse(localStorage.getItem(SNAP));
+  if (d?.ideas && d.votes && d.closed) { S.data = d; S.seen = true; }
+} catch {}
+function onData(d) {
+  if (d.error) { console.error(d.error); showToast(`<span>${t('error')}</span>`, 3500); return; }
+  const live = d.ready !== false;
+  if (!live && !S.ready) return; // noch unvollständig: der letzte Stand bleibt stehen
+  const first = !S.ready;
+  S.data = d; S.ready = S.seen = true;
+  if (first) S.covered = null;
+  if (SNAP) try { localStorage.setItem(SNAP, JSON.stringify({ ideas: d.ideas, votes: d.votes, closed: d.closed, uid: d.uid })); } catch {}
+  render();
+  if (first) { document.querySelector('.wait')?.classList.remove('wait'); const f = S.later; S.later = null; f?.(); }
+}
 
 const adminCode = location.hash.match(/admin=([a-z0-9]+)/i)?.[1];
 if (adminCode) {
   history.replaceState(null, '', location.pathname + location.search);
   prev = route();
-  db.claimAdmin(adminCode).then(ok => {
-    S.admin = ok; localStorage.setItem('wn.admin', ok ? '1' : '0');
-    if (ok) { S.me = 'admin'; localStorage.setItem('wn.me', 'admin'); current = null; }
-    render();
-  });
-} else if (S.admin) {
-  db.checkAdmin().then(ok => { if (!ok) { S.admin = false; localStorage.setItem('wn.admin', '0'); if (S.me === 'admin') { S.me = null; localStorage.removeItem('wn.me'); } render(); } });
 }
-
-let firstData = true;
-db.start(d => {
-  if (d.error) { console.error(d.error); showToast(`<span>${t('error')}</span>`, 3500); return; }
-  S.data = d;
-  S.ready = d.ready !== false;
-  if (firstData && S.ready) { firstData = false; S.covered = null; }
-  render();
-});
 render();
+import(MOCK ? './mock-db.js' : './db.js').then(m => {
+  db = m;
+  db.setOnError?.(() => showToast(`<span>${t('error')}</span>`, 3500));
+  if (adminCode) {
+    db.claimAdmin(adminCode).then(ok => {
+      S.admin = ok; localStorage.setItem('wn.admin', ok ? '1' : '0');
+      if (ok) { S.me = 'admin'; localStorage.setItem('wn.me', 'admin'); current = null; }
+      render();
+    });
+  } else if (S.admin) {
+    db.checkAdmin().then(ok => { if (!ok) { S.admin = false; localStorage.setItem('wn.admin', '0'); if (S.me === 'admin') { S.me = null; localStorage.removeItem('wn.me'); } render(); } });
+  }
+  db.start(onData);
+}, e => { // Datenschicht nicht ladbar (kein Netz): Hinweis, und von vorn, sobald es wieder eins gibt
+  console.error(e); showToast(`<span>${t('error')}</span>`, 3500);
+  addEventListener('online', () => location.reload(), { once: true });
+});
 if (MOCK && qs.has('add')) setTimeout(() => openAdd(qs.get('add')), 300);

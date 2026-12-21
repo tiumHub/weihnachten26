@@ -10,13 +10,13 @@ const many = (k) => Array.from({ length: k }, (_, i) => act('a' + i));
 
 test('Budget wächst mit mehr Ideen', () => {
   assert.equal(L.budget([], {}), 1);
-  assert.equal(L.budget(many(8), {}), 1);
-  assert.equal(L.budget(many(9), {}), 2);
-  assert.equal(L.budget(many(17), {}), 3);
+  assert.equal(L.budget(many(9), {}), 1);
+  assert.equal(L.budget(many(10), {}), 2);
+  assert.equal(L.budget(many(25), {}), 3);
 });
 
 test('Wunschzettel-Gerichte zählen nicht zum Budget', () => {
-  const ideas = [...many(8), food('w', [])];
+  const ideas = [...many(9), food('w', [])];
   assert.equal(L.budget(ideas, {}), 1);
 });
 
@@ -244,9 +244,17 @@ test('Ein Gericht, mehrere Mahlzeiten: Wunschzettel immer, Stimmen je Mahlzeit g
   assert.deepEqual(L.myCards([w], {}, 'papa', {}), []);
 });
 
+test('Ergebnis-Stufen: jede mögliche Punktsumme', () => {
+  const at = (sum) => L.level(sum / 6);
+  const want = { star: [9, 10, 11, 12], glow: [7, 8], lit: [4, 5, 6], red: [1, 2, 3], cold: [-3, -2, -1, 0], flake: [-4, -5, -6, -36] };
+  for (const [l, sums] of Object.entries(want)) for (const s of sums) assert.equal(at(s), l, `Summe ${s}`);
+  const all = (v) => L.level(L.ideaStats(act('x'), Object.fromEntries(P.map((p) => [p, { x: v }])), P).score);
+  assert.deepEqual([2, 1, 0, -1].map(all), ['star', 'lit', 'cold', 'flake'], 'alle gleich bewertet = Symbol dieser Bewertung');
+});
+
 // ---------- Stresstest: Grenzen und Extremfälle ----------
-test('Stress: Quote genau an den Grenzen 8/9/16/17/0', () => {
-  for (const [k, q] of [[0, 1], [1, 1], [8, 1], [9, 2], [16, 2], [17, 3], [200, 25]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);
+test('Stress: Quote genau an den Grenzen (1 + je volle 10)', () => {
+  for (const [k, q] of [[0, 1], [1, 1], [9, 1], [10, 2], [19, 2], [20, 3], [25, 3], [200, 21]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);
 });
 
 test('Stress: freies Kontingent wird nie negativ, auch wenn Ideen wegfallen', () => {
@@ -283,7 +291,7 @@ test('Stress: Veto auf von der Wahl genommenem und abgeschlossenem Eintrag', () 
   const votes = { mama: { 'f@m1': 'J', 'f@m2': 'J' } };
   assert.equal(L.myVetos('mama', [f], votes), 2, 'abgenommener Eintrag zählt weiter');
   assert.ok(L.frozen(L.entries([f])[0], { m2: true }), 'abgeschlossen = eingefroren');
-  assert.equal(L.budget([...many(8), food('w', [])], {}), 1, 'Wunschzettel zählt nicht zur Quote');
+  assert.equal(L.budget([...many(9), food('w', [])], {}), 1, 'Wunschzettel zählt nicht zur Quote');
   assert.equal(L.myVetos('mama', [], votes), 0, 'Gericht gelöscht: Vetos frei');
 });
 

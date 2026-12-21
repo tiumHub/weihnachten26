@@ -166,21 +166,23 @@ function flake() {
   }
   return `<g style="stroke:var(--silver)" stroke-width="1.25" stroke-linecap="round" fill="none">${s}<circle cx="16" cy="16" r="3"/></g>`;
 }
-function candle(lit) {
+// kind: 'cold' = neutral grau, aus · 'red' = rot, aus · 'lit' = rot mit Flamme
+function candle(kind) {
+  const lit = kind === "lit", red = kind !== "cold";
   const h = uid("h");
   // „egal“ (aus) neutral in Silber/Grau, „gern“ (an) festlich rot mit Gold
   // Wachs hell, Kante und Schatten etwas dunkler, Fuß als Metall: mehrere Töne, damit sie echt wirkt
   // Töne relativ zum Hintergrund gemischt, damit die Kerze im Dunkeln gedämpft bleibt statt weiß zu leuchten
   const wax = mix("var(--silver)", 55, "var(--surface-base)");
-  const body = lit ? "var(--festive)" : wax;
-  const edge = lit ? "var(--festive)" : mix("var(--silver)", 80, "var(--surface-base)");
-  const foot = lit ? "var(--mark)" : mix("var(--silver)", 70, "black");
-  const shade = mix(wax, 72, "black"), shine = mix("var(--silver)", 55, "white");
+  const body = red ? "var(--festive)" : wax;
+  const edge = red ? "var(--festive)" : mix("var(--silver)", 80, "var(--surface-base)");
+  const foot = red ? "var(--mark)" : mix("var(--silver)", 70, "black");
+  const shade = mix(body, 72, "black"), shine = mix("var(--silver)", 55, "white");
   return `<defs>${halo(h, "var(--flame)", .45)}</defs>${lit ? `<circle cx="16" cy="8.5" r="7" fill="url(#${h})"/>` : ""}
   <path d="M7.5 28.2h17" style="stroke:${foot}" stroke-width="1.4" stroke-linecap="round"/><path d="M10 28.2c.6 1.6 11.4 1.6 12 0" style="stroke:${foot}" stroke-width="1.1" fill="none"/>
   <rect x="12.2" y="14" width="7.6" height="14.2" rx="1.2" style="fill:${body};stroke:${edge}" stroke-width="1.3"/>
   ${lit ? "" : `<rect x="17.6" y="14.6" width="1.6" height="13" rx=".7" style="fill:${shade}"/>`}
-  <path d="M14.3 15.2v3.4" style="stroke:${lit ? mix(body, 55, "white") : shine}" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M14.3 15.2v3.4" style="stroke:${red ? mix(body, 55, "white") : shine}" stroke-width="1.1" stroke-linecap="round"/>
   <path d="M16 14v-2.4" style="stroke:var(--ink)" stroke-width="1" stroke-linecap="round"/>
   ${lit ? `<g class="flame"><path d="M16 3.8c2.1 2.7 3 4.5 2.3 6.3-.5 1.3-1.3 1.9-2.3 1.9s-1.8-.6-2.3-1.9c-.7-1.8.2-3.6 2.3-6.3z" style="fill:var(--flame)"/><path d="M16 7.4c1 1.4 1.3 2.4.9 3.2-.2.4-.5.6-.9.6s-.7-.2-.9-.6c-.4-.8-.1-1.8.9-3.2z" style="fill:var(--flame-core)"/></g>` : ""}`;
 }
@@ -191,10 +193,13 @@ function star() {
   <path d="${d}" style="stroke:var(--mark);fill:${mix("var(--mark)", 22, "transparent")}" stroke-width="1.3" stroke-linejoin="round"/><path d="${inner}" style="stroke:var(--mark)" stroke-width=".6"/>${sparkle(4.5, 6, 1.9)}${sparkle(27.6, 5, 1.5)}`;
 }
 
-/** Bewertungssymbol: -1 Schneeflocke (silber), 0 Kerze aus (silbergrau, neutral), 1 Kerze mit Flamme, 2 Stern mit Lichthof (gold). */
+/** Bewertungssymbol: -1 Schneeflocke (silber), 0 Kerze aus (silbergrau, neutral), 1 Kerze mit Flamme, 2 Stern mit Lichthof (gold).
+ *  Nur fürs Ergebnis zusätzlich "red": rote Kerze ohne Flamme. */
+const SYM = { "-1": "flake", 0: "cold", 1: "lit", 2: "star" };
 export function symbolSVG(value, size = 44) {
-  const vb = value === 0 || value === 1 ? "3.5 1 25 30.5" : "0 0 32 32";
-  const body = value === -1 ? flake() : value === 0 ? candle(false) : value === 1 ? candle(true) : star();
+  const k = SYM[value] ?? value, cndl = k === "cold" || k === "red" || k === "lit";
+  const vb = cndl ? "3.5 1 25 30.5" : "0 0 32 32";
+  const body = cndl ? candle(k) : k === "flake" ? flake() : star();
   return `<svg class="sym-svg" viewBox="${vb}" width="${size}" height="${size}" style="overflow:visible" aria-hidden="true">${body}</svg>`;
 }
 

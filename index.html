@@ -7,12 +7,21 @@
 <meta name="theme-color" content="#0d1f18" media="(prefers-color-scheme: dark)">
 <title>Weihnachten 2026</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l10 24H6z' fill='%232f6b4f'/%3E%3Crect x='14' y='26' width='4' height='4' fill='%235b3d28'/%3E%3Ccircle cx='16' cy='4' r='3' fill='%23d8b764'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=swap">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/art.css">
 <link rel="stylesheet" href="css/app.css">
+<!-- Alles gleichzeitig holen statt nacheinander: erst die Oberfläche, Firebase nachrangig dahinter. Neue js-Datei? Hier ergänzen. -->
+<link rel="preload" href="lib/jost.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="js/app.js">
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/logic.js">
+<link rel="modulepreload" href="js/art.js">
+<link rel="modulepreload" href="js/i18n.js">
+<link rel="modulepreload" href="js/db.js" fetchpriority="low">
+<link rel="modulepreload" href="js/firebase-config.js" fetchpriority="low">
+<link rel="modulepreload" href="lib/firebase.js" fetchpriority="low">
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 </head>
 <body class="loading">
 <div id="app" tabindex="-1"></div>

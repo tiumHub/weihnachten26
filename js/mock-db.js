@@ -74,7 +74,8 @@ let cb;
 const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structuredClone(st.votes), closed: { ...st.closed }, uid, ready: true });
 const later = () => queueMicrotask(emit);
 
-export function start(f) { cb = f; later(); }
+// ?slow=ms: Daten kommen verspätet (langsames Netz)
+export function start(f) { const ms = +new URLSearchParams(location.search).get('slow'); if (ms) setTimeout(() => { cb = f; later(); }, ms); else { cb = f; later(); } }
 export function addIdea({ name, type, meals = [], by }) {
   const id = 'n' + Math.random().toString(36).slice(2, 8);
   st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now() });

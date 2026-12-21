@@ -15,6 +15,9 @@ ul, ol { list-style: none; }
 :root { --tabbar: 64px; }
 #app { position: relative; z-index: 1; max-width: var(--col-max); margin: 0 auto; padding: 8px 16px calc(var(--tabbar) + 96px + env(safe-area-inset-bottom)); }
 body.loading #app { opacity: .55; transition: opacity .3s; }
+/* Getippt, bevor die Verbindung steht: der Knopf atmet, bis die Handlung gleich ausgeführt wird */
+.wait { animation: waiting .7s ease-in-out infinite alternate; }
+@keyframes waiting { to { opacity: .45; } }
 
 /* ---------- Türen und Handlungen ---------- */
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 0 20px; border-radius: var(--radius-pill); background: var(--touch); color: var(--ink-on-touch); font-size: 15px; font-weight: var(--fw-medium); letter-spacing: .02em; white-space: nowrap; transition: background var(--motion-press), transform var(--motion-press); }
@@ -98,6 +101,8 @@ button.cell:active { transform: scale(.97); }
 .cell .pin { position: absolute; top: 8px; left: 9px; line-height: 0; color: var(--ink-faint); }
 .cell:has(.pin) { padding-top: 22px; }
 .cell .ph { color: var(--ink-faint); }
+/* Allererstes Öffnen, Daten unterwegs: ruhige Balken statt Text */
+body.loading .cell .ph { width: 78%; height: .7em; margin: .25em 0; border-radius: 4px; color: transparent; background: var(--line-strong); }
 .dash { color: var(--ink-faint); font-size: 18px; padding-left: 2px; }
 .lock { position: absolute; top: 8px; right: 8px; line-height: 0; color: var(--ink-muted); }
 
@@ -171,8 +176,9 @@ button.cell:active { transform: scale(.97); }
 .rk .nm { font-size: 16.5px; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
 .rk.top .nm { font-weight: var(--fw-medium); font-size: 19px; }
 .rk.top .rk-main { min-height: 66px; }
-.rk.top .meas { filter: drop-shadow(0 0 6px var(--glow)); }
 .meas { display: flex; line-height: 0; }
+/* Leuchten = starkes Ergebnis (Stufen „glow“ und „star“), nicht „liegt vorn“ */
+.meas.glow { filter: drop-shadow(0 0 6px var(--glow)); }
 .meas svg { width: 28px; height: 28px; overflow: visible; }
 .n { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .rk-main > .icon { color: var(--touch-ink); transform: rotate(90deg); transition: transform var(--motion-unfold) var(--ease-out); }

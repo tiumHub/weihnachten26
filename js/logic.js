@@ -48,6 +48,12 @@ export function ideaStats(idea, votes, persons) {
   return { idea, score: sum / persons.length, vetos, downs, stars, rated };
 }
 
+/** Ergebnis-Stufe zum Durchschnitt (nur Anzeige, feiner als die vier Bewertungen). Summe der 6 Stimmen:
+ *  star ab 9 · glow 7–8 · lit 4–6 (alle „gern“ = 6) · red 1–3 · cold −3–0 (alle „egal“ = 0) · flake darunter.
+ *  Die Grenzen liegen zwischen zwei möglichen Durchschnitten (Sechstel), darum entscheidet nie eine Rundung. */
+export const level = (score) =>
+  score >= 1.5 ? 'star' : score >= 1.1 ? 'glow' : score >= .6 ? 'lit' : score >= .1 ? 'red' : score >= -.5 ? 'cold' : 'flake';
+
 /** Sortierfunktion auf Stats-Objekten: Punktzahl, weniger Vetos, weniger 👎, mehr 🤩, Name. */
 export const compareRank = (a, b) =>
   b.score - a.score || a.vetos - b.vetos || a.downs - b.downs || b.stars - a.stars ||
@@ -75,9 +81,9 @@ export function myVetos(me, ideas, votes, byId = index(ideas)) {
   return Object.entries(votes?.[me] ?? {}).filter(([k, v]) => v === 'J' && entryOf(k, byId)).length;
 }
 
-/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). */
+/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). Quote: 1 + 1 je volle 10 Wahl-Einträge. */
 export function budget(ideas, votes) {
-  const quote = Math.max(1, Math.ceil(entries(ideas).length / 8));
+  const quote = 1 + Math.floor(entries(ideas).length / 10);
   const byId = index(ideas);
   const most = Object.keys(votes ?? {}).reduce((m, p) => Math.max(m, myVetos(p, ideas, votes, byId)), 0);
   return Math.max(quote, most);
