@@ -95,7 +95,11 @@ function treeHTML(width) {
     const n = L.ratedCount(i.id, V(), PERSON_IDS);
     return { id: i.id, kind: i.type === 'act' ? 'straw' : 'ball', state: n === 0 ? 'matt' : n < 6 ? 'shine' : 'radiant', pop: i.id === S.pop };
   });
-  return treeSVG({ width, ornaments: orn, starLit: L.allRatedByAll(ideas(), V(), PERSON_IDS) });
+  // treeSVG vergibt bei jedem Aufruf neue interne ids: nur neu zeichnen, wenn sich der Baum wirklich ändert,
+  // sonst würde jedes Neuzeichnen laufende Animationen (Stern, Kugeln, Funkeln) neu starten
+  const args = { width, ornaments: orn, starLit: L.allRatedByAll(ideas(), V(), PERSON_IDS) }, key = JSON.stringify(args);
+  if (key !== treeHTML.key) { treeHTML.key = key; treeHTML.html = treeSVG(args); }
+  return treeHTML.html;
 }
 
 // ---------- Seiten ----------
@@ -168,6 +172,9 @@ function renderHome(r) {
       <section id="board" class="board"><div id="grid"></div><div id="stage" class="stage"></div></section></div>`);
   }
   put($('#tree'), treeHTML(104));
+  // Stern geht gerade an (die letzte Stimme der Familie, auch von einem anderen Gerät): Moment feiern
+  const lit = !!$('#tree .tree-star.on');
+  if (S.ready) { if (lit && S.lit === false) starMoment(); S.lit = lit; }
   const cs = cards();
   const covered = cs.length > 0;
   if (!S.busy) renderStage(cs);
@@ -244,6 +251,12 @@ function handMove(root, before, key) {
   });
 }
 
+// Stern-Moment: Klasse kurz setzen (neu starten, falls sie noch hängt)
+function starMoment() {
+  const tr = $('#tree'); if (!tr) return;
+  tr.classList.remove('sparkle'); void tr.offsetWidth; tr.classList.add('sparkle');
+  clearTimeout(starMoment.t); starMoment.t = setTimeout(() => $('#tree')?.classList.remove('sparkle'), 1400);
+}
 // Freigeschaufelt: ein kurzer Funkenregen vom Baum über die Übersicht.
 function celebrate() {
   const tr = $('#tree')?.getBoundingClientRect();
@@ -333,11 +346,7 @@ function renderBoard(r, covered, reveal) {
   if (last.get(grid) !== before) fitCells();
   grid.inert = covered;
   grid.setAttribute('aria-hidden', covered);
-  if (reveal) {
-    $('#tree')?.classList.add('sparkle');
-    celebrate();
-    setTimeout(() => $('#tree')?.classList.remove('sparkle'), 1400);
-  }
+  if (reveal) { starMoment(); celebrate(); }
   const z = r.v === 'f' && !covered ? r.a : null;
   if (z && zoomInfo(z)) openZoom(z); else closeZoom();
 }

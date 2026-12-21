@@ -8,8 +8,9 @@
 /* Funkeln strahlender Kugeln und Sterne */
 .tw { animation: tw 3s ease-in-out infinite; }
 @keyframes tw { 50% { opacity: .35; } }
-/* Stern geht an: Lichthof wächst */
-.tree-star.on .star-halo { animation: starOn 1s ease-out; transform-box: fill-box; transform-origin: center; }
+/* Stern geht an: Lichthof wächst – nur im Moment der Belohnung (.sparkle), nicht bei jedem Neuzeichnen des Baums */
+.tree-star.on .star-halo { transform-box: fill-box; transform-origin: center; }
+.sparkle .tree-star.on .star-halo { animation: starOn 1s ease-out; }
 @keyframes starOn { from { transform: scale(.2); opacity: 0; } }
 
 /* ---------- Symbole ---------- */
@@ -55,7 +56,7 @@
 
 /* ---------- Reduzierte Bewegung: kurze Überblendungen statt Flug, Schnee steht still ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .flake, .tw, .flame, .it, .it.pop, .tree-star.on .star-halo { animation: none !important; }
+  .flake, .tw, .flame, .it, .it.pop, .tree-star, .tree-star.on .star-halo { animation: none !important; }
   .flake { top: 8%; } .flake:nth-child(3n+1) { top: 34%; } .flake:nth-child(3n+2) { top: 63%; }
   .vcard.out { transform: none; opacity: 0; transition: opacity .2s; }
   .vcard.in { animation: fadeIn .2s ease-out; }

@@ -32,7 +32,8 @@ function facetStar(cx, cy, R, on, hid) {
     const q0 = Q[(k + 4) % 5];
     s += `<path d="M${cx} ${cy}L${f2(P[k][0])} ${f2(P[k][1])}L${f2(Q[k][0])} ${f2(Q[k][1])}Z" style="fill:${L}"/><path d="M${cx} ${cy}L${f2(q0[0])} ${f2(q0[1])}L${f2(P[k][0])} ${f2(P[k][1])}Z" style="fill:${D}"/>`;
   }
-  return `<g class="tree-star${on ? " on" : ""}">${haloC}<g style="opacity:${on ? 1 : .85}">${s}</g></g>`;
+  // Drehpunkt = Sternmitte (sonst skaliert eine Animation vom Ursprung der Zeichnung aus, oben links)
+  return `<g class="tree-star${on ? " on" : ""}" style="transform-origin:${f2(cx)}px ${f2(cy)}px">${haloC}<g style="opacity:${on ? 1 : .85}">${s}</g></g>`;
 }
 
 // ================= Baum: Proportion P1+ (Referenz Runde 6, p1b) =================
