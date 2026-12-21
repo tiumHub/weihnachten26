@@ -158,7 +158,9 @@ function renderHome(r) {
 
 function handHTML(id, f) {
   if (!f) return `<button class="jk ghost" data-a="nojoker" aria-label="${t('noVeto')}"><span></span></button>`;
-  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2}" aria-label="${t('vJ')}">${jokerSVG(56)}</button>`).join('');
+  // Ab 6 Karten wird der Fächer flacher; die Überlappung passt CSS an die Breite an (--n)
+  const fl = Math.min(1, 5 / Math.max(1, f - 1)).toFixed(3);
+  return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2};--f:${fl};--n:${f}" aria-label="${t('vJ')}">${jokerSVG(56)}</button>`).join('');
 }
 
 // Der Stapel liegt auf der unscharfen Übersicht, die Joker mit Abstand darunter.
@@ -419,13 +421,14 @@ function renderVotes() {
   const rows = type => rated.filter(i => i.type === type).sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
   const f = free();
   const bud = L.budget(ideas(), V());
-  const hand = `<span class="vleft">${f ? t('vetoLeft', { f, b: bud }) : t('noVeto')}</span>` + (f ? Array.from({ length: f }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '');
+  const hand = `<span class="vleft">${f ? t('vetoLeft', { f, b: bud }) : t('noVeto')}</span>` + (f ? Array.from({ length: Math.min(f, 3) }, (_, k) => `<span class="jk" style="--k:${k}">${jokerSVG(30)}</span>`).join('') : '');
   const row = i => {
     const v = my[i.id];
     const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
     if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 13)}${mark}</span></div></li>`;
     const open = S.open === i.id;
-    const at = i.type === 'food' && i.meals.length ? `<small class="at">${mealLabel(meal(i.meals[0]))}</small>` : '';
+    const mid = i.type === 'food' && (i.meals[0] ?? i.for);
+    const at = mid ? `<small class="at">${mealLabel(meal(mid))}</small>` : '';
     return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}${at}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
       ${open ? `<div class="row-edit">
         <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
@@ -533,9 +536,9 @@ function saveAdd() {
 
 // ---------- Handlungen ----------
 function setVote(id, v) {
-  const before = mine()[id];
-  if (v == null) db.unvote(S.me, id); else db.vote(S.me, id, v);
-  undoStack.push(() => (before === undefined ? db.unvote(S.me, id) : db.vote(S.me, id, before)));
+  const before = mine()[id], me = S.me;
+  if (v == null) db.unvote(me, id); else db.vote(me, id, v);
+  undoStack.push(() => (before === undefined ? db.unvote(me, id) : db.vote(me, id, before)));
 }
 function rate(id, v, btn) {
   if (S.busy) return;
@@ -548,6 +551,7 @@ function rate(id, v, btn) {
   setTimeout(() => { S.busy = false; render(); setTimeout(() => { if (S.pop === id) S.pop = null; }, 900); }, reduced ? 220 : 540);
 }
 function playVeto(id, fromEl) {
+  if (S.busy) return;
   S.ask = null;
   const card = $('#stage .vcard');
   if (route().v !== 'home' || !card || !fromEl) { setVote(id, 'J'); render(); return; }
@@ -570,6 +574,7 @@ function playVeto(id, fromEl) {
 // Hinweis samt Knopf ins Bild holen, falls er unter der Leiste landet
 const showNote = () => requestAnimationFrame(() => $('.note')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
 function wantVeto(id, el) {
+  if (S.busy) return;
   if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); render(); return showNote(); }
   // Erklärung, solange die Person noch kein Veto gesetzt hat (steht in der Datenbank: gilt auf jedem Gerät und nach einem Reset wieder)
   if (!L.myVetos(S.me, ideas(), V())) { S.ask = id; render(); return showNote(); }
@@ -620,7 +625,7 @@ document.addEventListener('click', e => {
     case 'pick': S.pick = v; return renderWho();
     case 'iam': S.me = S.pick; localStorage.setItem('wn.me', S.me); S.pick = null; S.covered = null; current = null; return render();
     case 'lang': setLang(v); current = null; last.delete($('#app')); return render();
-    case 'switch': S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
+    case 'switch': undoStack.length = 0; S.me = null; localStorage.removeItem('wn.me'); depth = 0; history.replaceState(null, '', location.pathname + location.search); prev = route(); return render();
     case 'go': return nav(v);
     case 'tabgo': S.ask = null; return nav(v === 'home' ? '' : v, true);
     case 'back': return back();
