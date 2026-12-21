@@ -1,6 +1,7 @@
 // Test-Datenbank im Speicher (nur ?mock). Gleiche Schnittstelle wie db.js.
 // ?mock=empty: keine Ideen · ?mock=done: "me" hat alles bewertet
 // Stresstests: ?mock=stress (200 Ideen, Extremnamen) · ?mock=veto (Kontingent-Grenzen) · ?mock=one · ?mock=closed
+import { entries, keyOf } from './logic.js';
 export let uid = 'mock-uid';
 let onError = () => {};
 export const setOnError = f => { onError = f; };
@@ -9,7 +10,7 @@ const mode = new URLSearchParams(location.search).get('mock');
 const T0 = Date.now() - 86400000;
 const seed = [
   ['Raclette', 'food', ['m5'], 'julien'],
-  ['Fondue moitié-moitié', 'food', ['m1'], 'yannick', 0, 'i10', 'm1'],
+  ['Fondue moitié-moitié', 'food', ['m1', 'm5'], 'yannick'],
   ['Rinderfilet mit Kartoffelgratin', 'food', ['m2'], 'maman'],
   ['Rehrücken mit Spätzle', 'food', ['m4'], 'julien'],
   ['Crêpes', 'food', ['m3'], 'helene'],
@@ -18,21 +19,21 @@ const seed = [
   ['Spieleabend', 'act', [], 'yannick'],
   ['Lasagne', 'food', [], 'etienne', 'mock-uid'],
   ['Bûche de Noël', 'food', [], 'maman'],
-  ['Fondue moitié-moitié', 'food', [], 'yannick'],
-  ['Fondue moitié-moitié', 'food', ['m5'], 'julien', 0, 'i10', 'm5'],
 ];
+// Stimmen gelten Wahl-Einträgen: Aktivität = id, Gericht = "id@mahlzeit"
+const ents = () => entries(st.ideas);
 const st = { ideas: [], votes: {}, closed: {} };
 const SCEN = ['empty', 'stress', 'veto', 'one', 'closed'];
 if (!SCEN.includes(mode)) {
-  seed.forEach(([name, type, meals, by, u, from, f], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000, ...(from ? { from, for: f } : {}) }));
+  seed.forEach(([name, type, meals, by, u], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000 }));
   const vals = [2, 1, 0, -1, 1, 2, 1, 0];
   for (const p of ['maman', 'papa', 'julien', 'yannick', 'helene']) {
     st.votes[p] = {};
-    st.ideas.forEach((x, i) => { if (i < 8 && (i + p.length) % 4) st.votes[p][x.id] = vals[(i + p.length) % 8]; });
+    ents().forEach((x, i) => { if ((i + p.length) % 4) st.votes[p][x.id] = vals[(i + p.length) % 8]; });
   }
-  st.votes.julien.i0 = 'J';
+  st.votes.julien['i0@m5'] = 'J';
   st.votes.etienne = { i5: 2 };
-  if (mode === 'done') { const me = localStorage.getItem('wn.me') || 'etienne'; st.votes[me] = {}; st.ideas.forEach((x, i) => { if (x.type === 'act' || x.meals.length) st.votes[me][x.id] = [2, 1, 0][i % 3]; }); }
+  if (mode === 'done') { const me = localStorage.getItem('wn.me') || 'etienne'; st.votes[me] = {}; ents().forEach((x, i) => { st.votes[me][x.id] = [2, 1, 0][i % 3]; }); }
 }
 
 // ---------- Stress-Szenarien ----------
@@ -43,18 +44,18 @@ if (mode === 'stress') {
   const odd = ['Rindsrouladen mit Rotkohl und Klößen nach Omas Originalrezept', 'Donaudampfschifffahrtsgesellschaftskapitänsmütze', 'Fondue 🧀🔥', '<img src=x onerror=alert(1)>', 'Fondue moitié-moitié', 'Fondue moitié-moitié', 'Bûche de Noël aux marrons glacés', 'Ä', 'x'.repeat(60)];
   const orig = [];
   for (let i = 0; i < 60; i++) orig.push(add(odd[i] ?? `Gericht ${i + 1}`, 'food', [], P5[i % 5]));
-  for (let i = 0; i < 80; i++) { const m = MS[i % 5], o = orig[(i * 7) % 60], src = st.ideas.find(x => x.id === o); add(src.name, 'food', [m], src.by, { from: o, for: m }); }
+  for (let i = 0; i < 80; i++) { const m = MS[i % 5], d = st.ideas.find(x => x.id === orig[(i * 7) % 60]); if (!d.meals.includes(m)) d.meals.push(m); }
   const actOdd = ['Schlittschuhlaufen auf dem zugefrorenen See hinter der Kirche', 'Weihnachtsmarktbesuchmitglühweinundbratwurst', '🎄🎁✨'];
   for (let i = 0; i < 60; i++) add(actOdd[i] ?? `Aktivität ${i + 1}`, 'act', [], P5[i % 5]);
-  for (const p of P5) { st.votes[p] = {}; st.ideas.forEach((x, i) => { if ((x.meals.length || x.type === 'act') && (i + p.length) % 3) st.votes[p][x.id] = [2, 1, 0, -1][(i * p.length) % 4]; }); }
+  for (const p of P5) { st.votes[p] = {}; ents().forEach((x, i) => { if ((i + p.length) % 3) st.votes[p][x.id] = [2, 1, 0, -1][(i * p.length) % 4]; }); }
   st.votes.etienne = {};
 }
 if (mode === 'veto') {
-  // 9 zur Wahl (Quote 2). Yannick hat 3 Vetos (eins auf abgenommener Kopie, eins auf abgeschlossener Mahlzeit) -> Kontingent 3 für alle.
-  const w = add('Lasagne', 'food');
-  const off = add('Lasagne', 'food', [], 'julien', { from: w, for: 'm1' });
-  const shut = add('Gans', 'food', ['m2'], 'maman');
-  const live = ['Raclette', 'Fondue', 'Crêpes'].map((n, i) => add(n, 'food', [MS[(i + 2) % 5]], P5[i]));
+  // 9 zur Wahl (Quote 2). Yannick hat 3 Vetos (eins auf Lasagne, die beim 24.12 Mittag von der Wahl genommen wurde,
+  // eins auf einer abgeschlossenen Mahlzeit) -> Kontingent 3 für alle.
+  const off = keyOf(add('Lasagne', 'food'), 'm1');
+  const shut = keyOf(add('Gans', 'food', ['m2'], 'maman'), 'm2');
+  const live = ['Raclette', 'Fondue', 'Crêpes'].map((n, i) => keyOf(add(n, 'food', [MS[(i + 2) % 5]], P5[i]), MS[(i + 2) % 5]));
   const acts = ['Spaziergang', 'Kino', 'Spieleabend', 'Kirche', 'Schlitten'].map((n, i) => add(n, 'act', [], P5[i]));
   st.closed.m2 = true;
   st.votes = Object.fromEntries(ALL.map(p => [p, {}]));
@@ -66,7 +67,7 @@ if (mode === 'one') { add('Spaziergang', 'act'); st.votes = Object.fromEntries(A
 if (mode === 'closed') {
   MS.forEach((m, i) => { add(['Raclette', 'Fondue', 'Crêpes', 'Gans', 'Pasta'][i], 'food', [m], P5[i]); st.closed[m] = true; });
   add('Spaziergang', 'act'); add('Kino', 'act');
-  st.votes = Object.fromEntries(ALL.map((p, j) => [p, Object.fromEntries(st.ideas.map((x, i) => [x.id, [2, 1, 0, -1][(i + j) % 4]]))]));
+  st.votes = Object.fromEntries(ALL.map((p, j) => [p, Object.fromEntries(ents().map((x, i) => [x.id, [2, 1, 0, -1][(i + j) % 4]]))]));
 }
 
 let cb;
@@ -74,9 +75,9 @@ const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structure
 const later = () => queueMicrotask(emit);
 
 export function start(f) { cb = f; later(); }
-export function addIdea({ name, type, meals = [], by, from, for: forMeal }) {
+export function addIdea({ name, type, meals = [], by }) {
   const id = 'n' + Math.random().toString(36).slice(2, 8);
-  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now(), ...(from ? { from, for: forMeal } : {}) });
+  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now() });
   later();
   return id;
 }

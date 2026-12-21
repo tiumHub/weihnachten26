@@ -39,10 +39,15 @@ test('Veto auf gelöschter Idee wird wieder frei', () => {
   assert.equal(L.totalRatings(rest, votes), 1);
 });
 
-test('Veto auf Wunschzettel und eingefrorener Idee zählt', () => {
+test('Veto auf von der Wahl genommenem und eingefrorenem Eintrag zählt', () => {
   const ideas = [food('w', []), food('f', ['m1'])];
-  const votes = { papa: { w: 'J', f: 'J' } };
+  const votes = { papa: { 'w@m1': 'J', 'f@m1': 'J' } };
   assert.equal(L.myVetos('papa', ideas, votes), 2);
+});
+
+test('Stimmen-Schlüssel: Gericht nur mit Mahlzeit, Aktivität nur ohne', () => {
+  const ideas = [food('f', ['m1']), act('a')];
+  assert.equal(L.myVetos('papa', ideas, { papa: { f: 'J', 'a@m1': 'J', 'f@m1': 'J', a: 'J' } }), 2);
 });
 
 test('Abnahme 5: 9 Ideen, Yannick 2 Vetos, 2 andere löschen', () => {
@@ -89,7 +94,7 @@ test('Eingefroren verschwindet aus Karten und kommt zurück', () => {
   assert.equal(L.myCards(ideas, {}, 'mama', { m1: true, m2: true }).length, 0);
   assert.equal(L.myCards(ideas, {}, 'mama', { m1: true }).length, 1);
   assert.equal(L.myCards(ideas, {}, 'mama', { m1: true, m2: false }).length, 1);
-  assert.equal(L.myCards(ideas, {}, 'mama', {}).length, 1);
+  assert.equal(L.myCards(ideas, {}, 'mama', {}).length, 2, 'je Mahlzeit eine Karte');
 });
 
 test('Aktivität ist nie eingefroren', () => {
@@ -110,7 +115,7 @@ test('Wunschzettel: älteste zuerst', () => {
   const a = food('a', [], { createdAt: 30 });
   const b = food('b', [], { createdAt: 10 });
   const c = food('c', ['m1'], { createdAt: 5 });
-  assert.deepEqual(L.wishlist([a, b, c]).map((i) => i.id), ['b', 'a']);
+  assert.deepEqual(L.wishlist([a, b, c]).map((i) => i.id), ['c', 'b', 'a'], 'auch zur Wahl gestellte');
 });
 
 test('Karten: nur unbewertete, älteste zuerst, Tie über id, gemischt', () => {
@@ -120,9 +125,9 @@ test('Karten: nur unbewertete, älteste zuerst, Tie über id, gemischt', () => {
     act('b1', { createdAt: 20 }),
     food('f0', ['m2'], { createdAt: 5 }),
   ];
-  const votes = { mama: { f0: 1 } };
-  assert.deepEqual(L.myCards(ideas, votes, 'mama', {}).map((i) => i.id), ['a1', 'b1', 'f2']);
-  assert.deepEqual(L.myCards(ideas, votes, 'papa', {}).map((i) => i.id), ['f0', 'a1', 'b1', 'f2']);
+  const votes = { mama: { 'f0@m2': 1 } };
+  assert.deepEqual(L.myCards(ideas, votes, 'mama', {}).map((i) => i.id), ['a1', 'b1', 'f2@m1']);
+  assert.deepEqual(L.myCards(ideas, votes, 'papa', {}).map((i) => i.id), ['f0@m2', 'a1', 'b1', 'f2@m1']);
 });
 
 test('Karte mit Wert 0 gilt als bewertet; zurückgenommene Stimme legt Karte zurück', () => {
@@ -168,10 +173,10 @@ test('mealRanking: Gericht zählt auf jedem Teller; activityRanking nur Aktivit�
   const f = food('f', ['m1', 'm2']);
   const g = food('g', ['m2']);
   const a = act('a');
-  const votes = { mama: { f: 2, g: 1, a: 1 } };
+  const votes = { mama: { 'f@m1': 2, 'f@m2': 2, 'g@m2': 1, a: 1 } };
   const ideas = [f, g, a];
-  assert.deepEqual(L.mealRanking('m1', ideas, votes, P).map((s) => s.idea.id), ['f']);
-  assert.deepEqual(L.mealRanking('m2', ideas, votes, P).map((s) => s.idea.id), ['f', 'g']);
+  assert.deepEqual(L.mealRanking('m1', ideas, votes, P).map((s) => s.idea.id), ['f@m1']);
+  assert.deepEqual(L.mealRanking('m2', ideas, votes, P).map((s) => s.idea.id), ['f@m2', 'g@m2']);
   assert.equal(L.mealRanking('m1', ideas, votes, P)[0].score, 2 / 6);
   assert.deepEqual(L.activityRanking(ideas, votes, P).map((s) => s.idea.id), ['a']);
 });
@@ -203,6 +208,10 @@ test('canDelete', () => {
   assert.equal(L.canDelete(i, { mama: { a: 0 } }, 'u1', false), false);
   assert.equal(L.canDelete(i, { mama: { a: 1 } }, 'u2', true), true);
   assert.equal(L.canDelete(i, { mama: { x: 1 } }, 'u1', false), true);
+  const f = food('f', ['m1', 'm2'], { uid: 'u1' });
+  assert.equal(L.canDelete(f, { mama: { 'f@m2': 0 } }, 'u1', false), false, 'bewertet bei irgendeiner Mahlzeit');
+  assert.equal(L.canDelete(L.entries([f])[0], { mama: { 'f@m2': 0 } }, 'u1', false), false, 'auch vom Wahl-Eintrag aus');
+  assert.equal(L.canDelete(f, { mama: { 'ff@m1': 0 } }, 'u1', false), true, 'ähnliche id zählt nicht');
 });
 
 test('similar: Akzente, Teilstrings, Limit, exakt zuerst', () => {
@@ -218,17 +227,21 @@ test('similar: Akzente, Teilstrings, Limit, exakt zuerst', () => {
   assert.equal(r[0].name, 'Salat');
 });
 
-test('Wunschzettel: Vorlage bleibt, Kopien je Mahlzeit stehen getrennt zur Wahl', () => {
-  const w = { id: 'w', type: 'food', meals: [], name: 'Raclette', createdAt: 1 };
-  const c1 = { id: 'c1', type: 'food', meals: ['m1'], name: 'Raclette', createdAt: 2, from: 'w', for: 'm1' };
-  const c5 = { id: 'c5', type: 'food', meals: [], name: 'Raclette', createdAt: 3, from: 'w', for: 'm5' };
-  const ideas = [w, c1, c5];
-  assert.deepEqual(L.wishlist(ideas).map((i) => i.id), ['w']);
-  assert.equal(L.copyFor(ideas, 'w', 'm5').id, 'c5');
-  assert.deepEqual(L.similar('Raclette', ideas).map((i) => i.id), ['w']);
-  const votes = { papa: { c1: 2 } };
-  assert.deepEqual(L.mealRanking('m1', ideas, votes, P).map((s) => s.idea.id), ['c1']);
-  assert.deepEqual(L.mealRanking('m5', ideas, votes, P), []);
+test('Ein Gericht, mehrere Mahlzeiten: Wunschzettel immer, Stimmen je Mahlzeit getrennt', () => {
+  const f = food('f', ['m1', 'm5'], { name: 'Raclette' }), w = food('w', [], { name: 'Lasagne' });
+  const ideas = [f, w];
+  assert.deepEqual(L.wishlist(ideas).map((i) => i.id), ['f', 'w'], 'zur Wahl gestellte bleiben im Wunschzettel');
+  assert.deepEqual(L.entries(ideas).map((e) => e.id), ['f@m1', 'f@m5']);
+  const votes = { papa: { 'f@m1': 2 } };
+  assert.equal(L.mealRanking('m1', ideas, votes, P)[0].score, 2 / 6);
+  assert.equal(L.mealRanking('m5', ideas, votes, P)[0].score, 0);
+  assert.equal(L.ratedCount('f@m5', votes, P), 0);
+  assert.equal(L.budget(ideas, {}), 1);
+  // Gericht löschen = alle Einträge weg, Vetos darauf werden frei
+  const v2 = { papa: { 'f@m1': 'J', 'f@m5': 'J' } };
+  assert.equal(L.myVetos('papa', ideas, v2), 2);
+  assert.equal(L.myVetos('papa', [w], v2), 0);
+  assert.deepEqual(L.myCards([w], {}, 'papa', {}), []);
 });
 
 // ---------- Stresstest: Grenzen und Extremfälle ----------
@@ -265,20 +278,13 @@ test('Stress: alle 6 legen ein Veto auf dieselbe Idee', () => {
   for (const p of P) assert.equal(L.freeVetos(p, [a], votes), 0);
 });
 
-test('Stress: Veto auf Kopie - abgenommen, abgeschlossen, Vorlage gelöscht', () => {
-  const w = food('w', []), c1 = food('c1', [], { from: 'w', for: 'm1' }), c2 = food('c2', ['m2'], { from: 'w', for: 'm2' });
-  const votes = { mama: { c1: 'J', c2: 'J' } };
-  assert.equal(L.myVetos('mama', [w, c1, c2], votes), 2, 'abgenommene Kopie zählt weiter');
-  assert.ok(L.frozen(c2, { m2: true }), 'abgeschlossen = eingefroren');
-  assert.equal(L.myVetos('mama', [c1, c2], votes), 2, 'Vorlage gelöscht: Kopien und Vetos bleiben');
-  assert.equal(L.copyFor([c1, c2], 'w', 'm1')?.id, 'c1', 'Kopie wird auch ohne Vorlage gefunden');
-  assert.deepEqual(L.wishlist([c1, c2]), [], 'ohne Vorlage kein Zettel mehr');
-});
-
-test('Stress: abgenommene Kopie zählt nicht zur Quote, ihr Veto aber schon', () => {
-  const ideas = [...many(8), food('c', [], { from: 'w', for: 'm1' })];
-  assert.equal(L.budget(ideas, {}), 1);
-  assert.equal(L.freeVetos('mama', ideas, { mama: { c: 'J' } }), 0);
+test('Stress: Veto auf von der Wahl genommenem und abgeschlossenem Eintrag', () => {
+  const f = food('f', ['m2']);
+  const votes = { mama: { 'f@m1': 'J', 'f@m2': 'J' } };
+  assert.equal(L.myVetos('mama', [f], votes), 2, 'abgenommener Eintrag zählt weiter');
+  assert.ok(L.frozen(L.entries([f])[0], { m2: true }), 'abgeschlossen = eingefroren');
+  assert.equal(L.budget([...many(8), food('w', [])], {}), 1, 'Wunschzettel zählt nicht zur Quote');
+  assert.equal(L.myVetos('mama', [], votes), 0, 'Gericht gelöscht: Vetos frei');
 });
 
 test('Stress: ungültige Werte in der Datenbank werden ignoriert', () => {

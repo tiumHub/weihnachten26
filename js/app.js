@@ -19,12 +19,13 @@ const S = {
   data: { ideas: [], votes: {}, closed: {} }, ready: false,
   hidden: new Set(),   // gelöscht, Rückgängig läuft noch
   pick: null,          // Namenswahl
-  ask: null,           // Veto-Erklärung (idea-id) oder 'none' / 'none:<id>'
+  ask: null,           // Veto-Erklärung (Eintrag-Schlüssel) oder 'none' / 'none:<schlüssel>'
   open: null,          // Stimmen: aufgeklappte Zeile
   kopen: null,         // Rangliste (Übersicht und Küche): aufgeklappte Zeile
   add: null,           // + Idee: {type, dest, name}
   busy: false,         // Karte fliegt
   pop: null,           // Kugel, die einmal pulsiert
+  earned: false,       // die letzte Bewegung am Stapel war eine eigene Bewertung (nur dann gibt es die Belohnung)
   covered: null,       // war das Ergebnis zuletzt verdeckt?
   wishOpen: false,     // Küche: Wunschzettel aufgeklappt
   flash: null,         // gerade zur Wahl gestellt (kommt sichtbar an)
@@ -37,6 +38,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const isAdm = () => S.me === 'admin';
 const personName = id => (id === 'admin' ? t('admin') : pName(id));
+// Gerichte und Aktivitäten (je genau einmal). Bewertet werden Wahl-Einträge: Aktivität = id, Gericht je Mahlzeit = "id@m1".
 const ideas = () => S.data.ideas.filter(i => !S.hidden.has(i.id));
 const V = () => S.data.votes;
 const mine = () => V()[S.me] || {};
@@ -87,8 +89,8 @@ function onRoute() {
 
 // ---------- Baum ----------
 function treeHTML(width) {
-  const all = ideas(), live = new Set(all.filter(i => i.from && i.meals.length).map(i => i.from));
-  const list = all.filter(i => (i.from ? i.meals.length : !live.has(i.id))).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const all = ideas();
+  const list = [...L.entries(all), ...all.filter(i => i.type === 'food' && !i.meals.length)].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
   const orn = list.map(i => {
     const n = L.ratedCount(i.id, V(), PERSON_IDS);
     return { id: i.id, kind: i.type === 'act' ? 'straw' : 'ball', state: n === 0 ? 'matt' : n < 6 ? 'shine' : 'radiant', pop: i.id === S.pop };
@@ -111,6 +113,24 @@ function render() {
   else if (page === 'more') renderMore();
   else renderHome(r);
   renderChrome(page);
+  arrive();
+}
+
+// Neu zur Wahl gestellt: die Zeile öffnet sich in der Liste (Höhe wächst), die Zeilen darunter gleiten mit.
+// Per Skript statt CSS-Klasse, damit ein erneutes Zeichnen die Animation nicht neu startet; kurz verzögert,
+// bis das Formular zu ist und die Handy-Tastatur eingefahren ist.
+let arrived = null;
+function arrive() {
+  if (!S.flash) { arrived = null; return; }
+  if (arrived === S.flash) return;
+  const el = document.querySelector(`.rk[data-k="${CSS.escape(S.flash)}"]`);
+  if (!el) return;
+  arrived = S.flash;
+  if (reduced) return;
+  const h = el.offsetHeight, glow = 'color-mix(in srgb, var(--glow) 35%, transparent)';
+  el.style.overflow = 'hidden';
+  el.animate([{ height: '0px', opacity: 0, backgroundColor: glow }, { height: h + 'px', opacity: 1, backgroundColor: glow, offset: .5 }, { height: h + 'px', opacity: 1, backgroundColor: 'transparent' }],
+    { duration: 1100, delay: 240, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }).onfinish = () => { el.style.overflow = ''; };
 }
 
 // Tab-Leiste unten und „+ Idee“: liegen außerhalb der Seite und bleiben stehen.
@@ -151,7 +171,10 @@ function renderHome(r) {
   const cs = cards();
   const covered = cs.length > 0;
   if (!S.busy) renderStage(cs);
-  const reveal = S.covered === true && !covered && S.ready;
+  // Belohnung nur, wenn die eigene letzte Bewertung den Stapel geleert hat – nicht beim Löschen,
+  // Abschließen einer Mahlzeit oder Änderungen von anderen Geräten
+  const reveal = S.covered === true && !covered && S.ready && S.earned;
+  if (!S.busy || !covered) S.earned = false;
   S.covered = S.ready ? covered : null;
   renderBoard(r, covered, reveal);
 }
@@ -185,7 +208,7 @@ function renderStage(cs) {
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
         <div class="for">${esc(forText)}</div>${hint}
-        ${canDel(c) ? `<button class="x del" data-a="del" data-v="${c.id}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
+        ${canDel(c) ? `<button class="x del" data-a="del" data-v="${c.dish}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
         ${lead ? `<div class="lead">${esc(lead)}</div>` : ''}
         <h2 class="name${nameClass(c.name)}${lead ? ' after' : ''}">${esc(c.name)}</h2>
         <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
@@ -404,19 +427,20 @@ function whoRated(id) {
     <div class="wg no"><span class="lab">${t('notYet')}</span><div class="chips">${chips(no)}</div></div></div>`;
 }
 function rankItem(s, mealId, inKitchen, top) {
-  const id = s.idea.id, open = S.kopen === id;
+  const id = s.idea.id, dish = s.idea.dish, open = S.kopen === id;
   const acts = [
-    inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${id}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
-    isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${id}">${icon('trash', 15)}${t('del')}</button>` : '',
+    inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${dish}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
+    isAdm() ? `<button class="pill mini danger" data-a="del" data-v="${dish}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
-  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}${S.flash === id ? ' arrive' : ''}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
+  return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}"><span class="meas">${symbolSVG(measure(s), 26)}</span><span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
     ${open ? `<div class="kfold">${whoRated(id)}${acts ? `<div class="kacts">${acts}</div>` : ''}</div>` : ''}</li>`;
 }
 
 // ---------- Meine Stimmen ----------
 function renderVotes() {
   const my = mine();
-  const rated = ideas().filter(i => my[i.id] !== undefined);
+  const byId = new Map(ideas().map(i => [i.id, i]));
+  const rated = Object.keys(my).map(k => L.entryOf(k, byId)).filter(Boolean);
   const order = v => (v === 'J' ? 9 : -v);
   const rows = type => rated.filter(i => i.type === type).sort((a, b) => order(my[a.id]) - order(my[b.id]) || a.name.localeCompare(b.name, 'de'));
   const f = free();
@@ -427,8 +451,7 @@ function renderVotes() {
     const mark = v === 'J' ? `<span class="mini-joker">${jokerSVG(20)}</span>` : symbolSVG(Number(v), 28);
     if (L.frozen(i, S.data.closed)) return `<li class="frozen"><div class="row-main"><span class="nm">${esc(i.name)}</span><span class="mine">${icon('lock', 13)}${mark}</span></div></li>`;
     const open = S.open === i.id;
-    const mid = i.type === 'food' && (i.meals[0] ?? i.for);
-    const at = mid ? `<small class="at">${mealLabel(meal(mid))}</small>` : '';
+    const at = i.meal && meal(i.meal) ? `<small class="at">${mealLabel(meal(i.meal))}</small>` : '';
     return `<li${open ? ' class="open"' : ''}><button class="row-main" data-a="row" data-v="${i.id}" aria-expanded="${open}"><span class="nm">${esc(i.name)}${at}</span><span class="mine">${mark}${icon('chevron', 12)}</span></button>
       ${open ? `<div class="row-edit">
         <div class="scale">${[-1, 0, 1, 2].map(x => `<button class="rb${v !== 'J' && Number(v) === x ? ' pick' : ''}" data-a="change" data-v="${x}" data-id="${i.id}">${sym(x, 34)}<small>${t('v' + x)}</small></button>`).join('')}
@@ -470,7 +493,7 @@ function renderKitchen(sel) {
   const wish = L.wishlist(ideas());
   const drawer = !wish.length ? '' : `<section class="drawer${S.wishOpen ? ' open' : ''}">
       <button class="drawer-h" data-a="wishk" aria-expanded="${S.wishOpen}"><span>${t('wish')}</span><span class="cnt">${wish.length}</span>${icon('chevron', 12)}</button>
-      ${S.wishOpen ? `<div class="wchips">${wish.map(i => `<span class="wchip">${closed || L.copyFor(ideas(), i.id, m.id)?.meals.length ? `<span class="wn${closed ? '' : ' in'}">${closed ? '' : icon('check', 15)}${esc(i.name)}</span>` : `<button class="wn" data-a="plate" data-v="${i.id}" data-m="${m.id}" aria-label="${esc(i.name)}: ${t('toBallot')}">${icon('plus', 15)}${esc(i.name)}</button>`}${canDel(i) ? `<button class="wx" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('trash', 15)}</button>` : ''}</span>`).join('')}</div>` : ''}
+      ${S.wishOpen ? `<div class="wchips">${wish.map(i => `<span class="wchip">${closed || i.meals.includes(m.id) ? `<span class="wn${closed ? '' : ' in'}">${closed ? '' : icon('check', 15)}${esc(i.name)}</span>` : `<button class="wn" data-a="plate" data-v="${i.id}" data-m="${m.id}" aria-label="${esc(i.name)}: ${t('toBallot')}">${icon('plus', 15)}${esc(i.name)}</button>`}${canDel(i) ? `<button class="wx" data-a="del" data-v="${i.id}" aria-label="${t('del')}">${icon('trash', 15)}</button>` : ''}</span>`).join('')}</div>` : ''}
     </section>`;
   put($('#app'), `<main class="sub">${top}${seg}
     <p class="cooks">${t('cook', names(m.team))}</p>
@@ -527,8 +550,7 @@ function saveAdd() {
   if (!name || !a.type) return;
   const dest = a.type === 'food' && a.dest !== 'wish' ? a.dest : null;
   const from = $('#addGo')?.getBoundingClientRect();
-  const orig = db.addIdea({ name, type: a.type, meals: [], by: S.me });
-  const id = dest ? db.addIdea({ name, type: 'food', meals: [dest], by: S.me, from: orig, for: dest }) : orig;
+  const id = L.keyOf(db.addIdea({ name, type: a.type, meals: dest ? [dest] : [], by: S.me }), dest);
   S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
   history.back();
   setTimeout(() => flyToTree(id, from), 60);
@@ -542,7 +564,7 @@ function setVote(id, v) {
 }
 function rate(id, v, btn) {
   if (S.busy) return;
-  S.busy = true; S.ask = null;
+  S.busy = true; S.ask = null; S.earned = true;
   btn?.classList.add('pick');
   const card = $('#stage .vcard');
   setTimeout(() => card?.classList.add('out'), reduced ? 0 : 170);
@@ -567,7 +589,7 @@ function playVeto(id, fromEl) {
     fly.remove();
     card.insertAdjacentHTML('beforeend', stampHTML());
     setTimeout(() => card.classList.add('out'), 280);
-    setVote(id, 'J'); S.pop = id;
+    S.earned = true; setVote(id, 'J'); S.pop = id;
     setTimeout(() => { S.busy = false; render(); }, 640);
   };
 }
@@ -646,12 +668,10 @@ document.addEventListener('click', e => {
     case 'retract': S.open = null; S.ask = null; return setVote(v, null);
     case 'seg': return nav('kitchen:' + v, true);
     case 'wishk': S.wishOpen = !S.wishOpen; return render();
-    case 'plate': { const m = b.dataset.m, c = L.copyFor(ideas(), v, m), w = S.data.ideas.find(i => i.id === v);
-      if (!w) return;
-      const id = c ? c.id : db.addIdea({ name: w.name, type: 'food', meals: [m], by: isAdm() ? w.by : S.me, from: v, for: m });
-      if (c) db.putOnMeal(id, m);
-      S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
-      undoStack.push(() => db.takeOffMeal(id, m)); return; }
+    case 'plate': { const m = b.dataset.m, key = L.keyOf(v, m);
+      db.putOnMeal(v, m);
+      S.flash = key; setTimeout(() => { if (S.flash === key) S.flash = null; }, 1200);
+      undoStack.push(() => db.takeOffMeal(v, m)); return; }
     case 'unplate': db.takeOffMeal(v, b.dataset.m); undoStack.push(() => db.putOnMeal(v, b.dataset.m)); return;
     case 'closeMeal': { const c = isClosed(v); db.setClosed(v, !c); undoStack.push(() => db.setClosed(v, c)); return; }
     case 'add': return openAdd(b.dataset.where);

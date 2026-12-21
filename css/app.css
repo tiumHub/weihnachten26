@@ -253,8 +253,6 @@ button.cell:active { transform: scale(.97); }
 .wchip .wn:active { transform: scale(.96); }
 .wchip .wx { width: 34px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; margin-left: -6px; color: var(--ink-faint); }
 .x.del { color: var(--ink-muted); }
-.rk.arrive { animation: arrive .9s var(--ease-out); }
-@keyframes arrive { from { opacity: 0; transform: translateY(-14px) scale(.98); background: color-mix(in srgb, var(--glow) 35%, transparent); } 40% { opacity: 1; } }
 /* Funken beim Freischaufeln */
 .spark { position: fixed; z-index: var(--layer-overlay); width: 7px; height: 7px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--glow) 70%, transparent); pointer-events: none; }
 
@@ -278,7 +276,7 @@ button.cell:active { transform: scale(.97); }
 
 @media (max-width: 360px) { .cell { padding: 8px 7px; } .cell:has(.pin) { padding-top: 20px; } .day { font-size: 13px; } .h { padding-left: 6px; } }
 @media (prefers-reduced-motion: reduce) {
-  .sheet, .scrim, .note, .row-edit, .kfold, .tb.on .ind, .wchips, .rk.arrive { animation: fade .15s !important; }
+  .sheet, .scrim, .note, .row-edit, .kfold, .tb.on .ind, .wchips { animation: fade .15s !important; }
   .grid { transition: opacity .2s !important; }
   .hand .jk, .mine > .icon, .rk-main > .icon { transition: none; }
 }

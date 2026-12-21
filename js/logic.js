@@ -8,10 +8,32 @@ const rating = (votes, p, id) => {
   const v = votes?.[p]?.[id];
   return isVal(v) ? v : undefined;
 };
-const ids = (ideas) => new Set(ideas.map((i) => i.id));
 const byName = (a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' });
 
-/** Kennzahlen einer Idee über alle Personen. */
+// ---------- Gericht und Wahl-Eintrag ----------
+// Ein Gericht existiert genau einmal. meals = bei welchen Mahlzeiten es zur Wahl steht; im Wunschzettel steht es immer.
+// Ein Wahl-Eintrag ist ein Paar (Gericht, Mahlzeit) mit eigenen Stimmen unter dem Schlüssel "gerichtId@mahlzeit".
+// Eine Aktivität ist ein einziger Wahl-Eintrag, Schlüssel = ihre id.
+// Löschen trifft immer das Gericht (alle Einträge zugleich); "von der Wahl nehmen" nur einen Eintrag.
+const SEP = '@';
+export const keyOf = (id, meal) => (meal ? id + SEP + meal : id);
+const split = (key) => { const k = key.lastIndexOf(SEP); return k < 0 ? [key, null] : [key.slice(0, k), key.slice(k + 1)]; };
+const entry = (i, m) => (m ? { ...i, id: keyOf(i.id, m), dish: i.id, meal: m, meals: [m] } : { ...i, dish: i.id, meal: null });
+
+/** Alle Wahl-Einträge, die gerade zur Wahl stehen. */
+export const entries = (ideas) =>
+  ideas.flatMap((i) => (i.type === 'act' ? [entry(i)] : i.meals.map((m) => entry(i, m))));
+
+/** Eintrag zu einem Stimmen-Schlüssel, auch wenn er gerade nicht zur Wahl steht; null, wenn es das Gericht nicht (mehr) gibt. */
+export function entryOf(key, byId) {
+  const [id, m] = split(key);
+  const i = byId.get(id);
+  if (!i || (i.type === 'act') === !!m) return null;
+  return entry(i, m);
+}
+const index = (ideas) => new Map(ideas.map((i) => [i.id, i]));
+
+/** Kennzahlen eines Eintrags über alle Personen. */
 export function ideaStats(idea, votes, persons) {
   let sum = 0, vetos = 0, downs = 0, stars = 0, rated = 0;
   for (const p of persons) {
@@ -35,51 +57,46 @@ export const compareRank = (a, b) =>
 export const rank = (ideas, votes, persons) =>
   ideas.map((i) => ideaStats(i, votes, persons)).sort(compareRank);
 
-/** Steht zur Wahl: Aktivität immer, Gericht nur auf mind. einem Teller. */
+/** Steht zur Wahl: Aktivität immer, Gericht nur bei mind. einer Mahlzeit. */
 export const onBallot = (idea) => idea.type === 'act' || idea.meals.length > 0;
 
 /** Eingefroren: Gericht mit Tellern, alle geschlossen. */
 export const frozen = (idea, closed) =>
   idea.type === 'food' && idea.meals.length > 0 && idea.meals.every((m) => closed?.[m]);
 
-/** Meine Karten: zur Wahl, nicht eingefroren, von mir unbewertet; älteste zuerst. */
+/** Meine Karten: Wahl-Einträge, nicht abgeschlossen, von mir unbewertet; älteste zuerst. */
 export const myCards = (ideas, votes, me, closed) =>
-  ideas
-    .filter((i) => onBallot(i) && !frozen(i, closed) && rating(votes, me, i.id) === undefined)
+  entries(ideas)
+    .filter((i) => !frozen(i, closed) && rating(votes, me, i.id) === undefined)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-/** Anzahl meiner Vetos auf existierenden Ideen. */
-export function myVetos(me, ideas, votes) {
-  const own = votes?.[me] ?? {};
-  return ideas.filter((i) => own[i.id] === 'J').length;
+/** Anzahl meiner Vetos auf existierenden Gerichten/Aktivitäten (auch auf Einträgen, die gerade nicht zur Wahl stehen). */
+export function myVetos(me, ideas, votes, byId = index(ideas)) {
+  return Object.entries(votes?.[me] ?? {}).filter(([k, v]) => v === 'J' && entryOf(k, byId)).length;
 }
 
 /** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). */
 export function budget(ideas, votes) {
-  const quote = Math.max(1, Math.ceil(ideas.filter(onBallot).length / 8));
-  const most = Object.keys(votes ?? {}).reduce((m, p) => Math.max(m, myVetos(p, ideas, votes)), 0);
+  const quote = Math.max(1, Math.ceil(entries(ideas).length / 8));
+  const byId = index(ideas);
+  const most = Object.keys(votes ?? {}).reduce((m, p) => Math.max(m, myVetos(p, ideas, votes, byId)), 0);
   return Math.max(quote, most);
 }
 
 /** Freie Vetos einer Person. */
 export const freeVetos = (me, ideas, votes) => budget(ideas, votes) - myVetos(me, ideas, votes);
 
-/** Rangliste eines Tellers (Gerichte auf diesem Teller). */
+/** Rangliste einer Mahlzeit (ihre Wahl-Einträge). */
 export const mealRanking = (mealId, ideas, votes, persons) =>
-  rank(ideas.filter((i) => i.type === 'food' && i.meals.includes(mealId)), votes, persons);
+  rank(entries(ideas).filter((e) => e.meal === mealId), votes, persons);
 
 /** Rangliste aller Aktivitäten. */
 export const activityRanking = (ideas, votes, persons) =>
-  rank(ideas.filter((i) => i.type === 'act'), votes, persons);
+  rank(entries(ideas).filter((e) => e.type === 'act'), votes, persons);
 
-/** Wunschzettel: Gerichte ohne Teller, älteste zuerst. */
-// Wunschzettel = alle Gerichte als Vorlage. Zur Wahl gestellt wird je Mahlzeit eine eigene Kopie (from = Vorlage, for = Mahlzeit),
-// die eigene Stimmen hat. Die Vorlage bleibt auf dem Wunschzettel und lässt sich bei weiteren Mahlzeiten zur Wahl stellen.
+/** Wunschzettel: alle Gerichte, älteste zuerst (ob und wo sie zur Wahl stehen, ist nur eine Eigenschaft). */
 export const wishlist = (ideas) =>
-  ideas.filter((i) => i.type === 'food' && i.meals.length === 0 && !i.from).sort((a, b) => a.createdAt - b.createdAt);
-
-/** Die Kopie einer Wunschzettel-Vorlage für eine Mahlzeit (auch wenn sie gerade von der Wahl genommen ist). */
-export const copyFor = (ideas, wishId, mealId) => ideas.find((i) => i.from === wishId && i.for === mealId);
+  ideas.filter((i) => i.type === 'food').sort((a, b) => a.createdAt - b.createdAt);
 
 /** Wie viele der Personen haben die Idee bewertet. */
 export const ratedCount = (ideaId, votes, persons) =>
@@ -87,26 +104,29 @@ export const ratedCount = (ideaId, votes, persons) =>
 
 /** Alle zur Wahl stehenden Ideen von allen bewertet? Falsch, wenn keine da sind. */
 export function allRatedByAll(ideas, votes, persons) {
-  const ballot = ideas.filter(onBallot);
+  const ballot = entries(ideas);
   return ballot.length > 0 && ballot.every((i) => ratedCount(i.id, votes, persons) === persons.length);
 }
 
-/** Gesamtzahl aller Bewertungen auf existierenden Ideen (für den Baum). */
+/** Gesamtzahl aller Bewertungen auf existierenden Gerichten/Aktivitäten. */
 export function totalRatings(ideas, votes) {
-  const known = ids(ideas);
+  const byId = index(ideas);
   let n = 0;
   for (const p of Object.keys(votes ?? {}))
-    for (const [id, v] of Object.entries(votes[p] ?? {})) if (known.has(id) && isVal(v)) n++;
+    for (const [k, v] of Object.entries(votes[p] ?? {})) if (isVal(v) && entryOf(k, byId)) n++;
   return n;
 }
 
 /** Löschen: Admin immer; sonst eigene Idee (uid), die niemand bewertet hat. */
 // Löschen darf der Admin, sonst nur, wer die Idee eingetragen hat: gleiches Gerät UND gleiche Person
 // (auf einem geteilten Handy darf Papa nicht Etiennes Ideen löschen).
+// Gilt für das ganze Gericht: bewertet heißt bei irgendeiner Mahlzeit bewertet. Nimmt Gericht oder Wahl-Eintrag.
 export function canDelete(idea, votes, uid, isAdmin, me) {
   if (isAdmin) return true;
   if (idea.uid !== uid || (me !== undefined && idea.by !== me)) return false;
-  return !Object.keys(votes ?? {}).some((p) => rating(votes, p, idea.id) !== undefined);
+  const id = idea.dish ?? idea.id;
+  return !Object.values(votes ?? {}).some((vals) =>
+    Object.entries(vals ?? {}).some(([k, v]) => isVal(v) && split(k)[0] === id));
 }
 
 const norm = (s) => s.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().trim();
@@ -116,7 +136,6 @@ export function similar(name, ideas) {
   const q = norm(name ?? '');
   if (q.length < 2) return [];
   const hits = ideas.filter((i) => {
-    if (i.from) return false; // Kopien je Mahlzeit nicht doppelt nennen
     const n = norm(i.name);
     return n && (n.includes(q) || q.includes(n));
   });
