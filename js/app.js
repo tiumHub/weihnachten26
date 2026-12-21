@@ -525,7 +525,7 @@ function saveAdd() {
   const id = db.addIdea({ name, type: a.type, meals, by: S.me });
   S.flash = id; setTimeout(() => { if (S.flash === id) S.flash = null; }, 1200);
   history.back();
-  setTimeout(() => { flyToTree(id, from); showToast(`<span>${t('thanks')}</span>`, 2200); }, 60);
+  setTimeout(() => flyToTree(id, from), 60);
 }
 
 // ---------- Handlungen ----------
@@ -545,7 +545,7 @@ function rate(id, v, btn) {
   setTimeout(() => { S.busy = false; render(); setTimeout(() => { if (S.pop === id) S.pop = null; }, 900); }, reduced ? 220 : 540);
 }
 function playVeto(id, fromEl) {
-  localStorage.setItem('wn.vetoSeen', '1');
+  localStorage.setItem('wn.vetoSeen.' + S.me, '1');
   S.ask = null;
   const card = $('#stage .vcard');
   if (route().v !== 'home' || !card || !fromEl) { setVote(id, 'J'); render(); return; }
@@ -567,7 +567,7 @@ function playVeto(id, fromEl) {
 }
 function wantVeto(id, el) {
   if (!free()) { S.ask = route().v === 'votes' ? 'none:' + id : (S.ask === 'none' ? null : 'none'); return render(); }
-  if (!localStorage.getItem('wn.vetoSeen')) { S.ask = id; return render(); }
+  if (!localStorage.getItem('wn.vetoSeen.' + S.me)) { S.ask = id; return render(); }
   playVeto(id, el);
 }
 
