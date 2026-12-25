@@ -24,7 +24,17 @@ export const meal = id => MEALS.find(m => m.id === id);
 export const mealsOf = person => MEALS.filter(m => m.team.includes(person));
 
 export const DAYS = [24, 25, 26];
-// Aktivitäten: ein Pool für den 25. und 26.
+// Aktivitäten: ein Pool für den 25. und 26., geteilt in drei Gruppen. Jede Gruppe hat ihren eigenen Favoriten.
+// out = Ausflug (man fährt weg) · home = Film & Spiel (gemeinsam zuhause) · side = Nebenbei (kurz, nicht alle müssen mit)
+export const CATS = ['out', 'home', 'side'];
+// Einteilung der Aktivitäten, die es vor den Gruppen schon gab (Dokument-ids). Steht hier statt in der Datenbank,
+// damit dafür keine Live-Daten geändert werden. Wird eine Aktivität in der App verschoben, gilt deren Feld "cat".
+const OLD = {
+  out: '21O9jjxn4rrOaqkqLWFk 4xD1O5Q9O1Xid8A2Ay9C BBiXZGivuYoTI4e3QjQo IYPNEaWLQdCQ4KugS5gI Q0GZRGc4Z4LUAwBwI4Vf bs0cWBxIwRWarj9r2YXH h1evptpVDAgrILlIW7wM pqeVG7wAtuZ54YK23EZz qjnTsHxCv0flgDc6faT0 uTttgOUh1MtmVBgZIAmA wd17su2ELNmLZ95PWV5A xfe5voD9xhpLDjFHacFk',
+  home: '1u67TUQwi0x8GOg3Y6wS Gj6PIvVCFeHpqIAnJ2pk ME9qDht0EjNIpRx3T3bG Ou6lKb0WcObTuM13K0Ro dTC7e2PrE2ioMK5VOjpt f3hzFB5NnOqzXbjFkhSA n9Jjv7MjSzokkqlqtzNn on9azyumIuRl6XXVxXF8 wPPQajKvBQhslMhCYR7C',
+};
+const OLD_CAT = Object.fromEntries(Object.entries(OLD).flatMap(([c, ids]) => ids.split(' ').map(id => [id, c])));
+export const catOf = i => (CATS.includes(i.cat) ? i.cat : OLD_CAT[i.id] ?? 'side');
 export const ACT_DAYS = [25, 26];
 
 // Feststehendes. slot: 'noon' | 'eve' | 'act'. by = wer es übernimmt, note = Zusatz (optional, {de, fr}).

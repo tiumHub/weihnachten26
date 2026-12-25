@@ -25,7 +25,7 @@ const w = p => { p.catch(e => onError(e)); };
 
 /** Meldet anonym an und ruft onData bei jeder Änderung mit {ideas, votes, closed, uid, pending} auf. */
 export function start(onData) {
-  const s = { ideas: [], votes: {}, closed: {}, uid: null, pending: false, loaded: 0 };
+  const s = { ideas: [], votes: {}, closed: {}, polls: [], v2: false, uid: null, pending: false, loaded: 0 };
   const emit = () => onData({ ...s, ready: s.loaded >= 3 });
   onAuthStateChanged(auth, user => {
     if (!user) { signInAnonymously(auth).catch(e => onData({ error: e })); return; }
@@ -47,6 +47,13 @@ export function start(onData) {
       s.votes = Object.fromEntries(snap.docs.map(d => [d.id, d.data().values ?? {}]));
       if (real(snap)) loaded('votes'); emit();
     }, e => onData({ error: e }));
+    // Spontanwahlen und Gruppen brauchen die neuen Regeln (firebase/firestore.rules). Solange die nicht veröffentlicht sind,
+    // lehnt der Server diese Abfrage ab: v2 bleibt aus, die Oberfläche blendet beides aus, alles andere läuft normal.
+    onSnapshot(collection(db, 'polls'), snap => {
+      s.polls = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, ...x, options: x.options ?? [], createdAt: x.createdAt?.toMillis?.() ?? Date.now() }; });
+      if (!snap.empty || !snap.metadata.fromCache) s.v2 = true;
+      emit();
+    }, () => { s.polls = []; s.v2 = false; emit(); });
     onSnapshot(doc(db, 'state', 'meals'), d => {
       s.closed = d.exists() ? (d.data().closed ?? {}) : {};
       loaded('state'); emit();
@@ -55,11 +62,21 @@ export function start(onData) {
 }
 
 // Schreiben wartet nie auf den Server (Offline-Puffer); Fehler gehen an onError.
-export function addIdea({ name, type, meals = [], by }) {
+export function addIdea({ name, type, meals = [], by, cat }) {
   const ref = doc(collection(db, 'ideas'));
-  w(setDoc(ref, { name: name.trim(), type, meals, by, uid, createdAt: serverTimestamp() }));
+  w(setDoc(ref, { name: name.trim(), type, meals, by, uid, createdAt: serverTimestamp(), ...(cat ? { cat } : {}) }));
   return ref.id;
 }
+export const setCat = (id, cat) => w(updateDoc(doc(db, 'ideas', id), { cat }));
+
+export function addPoll({ q, options, by }) {
+  const ref = doc(collection(db, 'polls'));
+  w(setDoc(ref, { q, options, by, uid, createdAt: serverTimestamp() }));
+  return ref.id;
+}
+/** Stichwahl zwischen zwei Antworten (Nummern); null nimmt sie zurück. */
+export const setFinal = (id, pair) => w(updateDoc(doc(db, 'polls', id), { final: pair ?? deleteField() }));
+export const deletePoll = id => w(deleteDoc(doc(db, 'polls', id)));
 export const putOnMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayUnion(mealId) }));
 export const takeOffMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayRemove(mealId) }));
 export const deleteIdea = id => w(deleteDoc(doc(db, 'ideas', id)));

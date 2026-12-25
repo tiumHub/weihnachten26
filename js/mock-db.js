@@ -14,18 +14,18 @@ const seed = [
   ['Rinderfilet mit Kartoffelgratin', 'food', ['m2'], 'maman'],
   ['Rehrücken mit Spätzle', 'food', ['m4'], 'julien'],
   ['Crêpes', 'food', ['m3'], 'helene'],
-  ['Spaziergang im Schnee', 'act', [], 'papa'],
-  ['Schlittschuhlaufen', 'act', [], 'helene'],
-  ['Spieleabend', 'act', [], 'yannick'],
+  ['Spaziergang im Schnee', 'act', [], 'papa', , 'side'],
+  ['Schlittschuhlaufen', 'act', [], 'helene', , 'out'],
+  ['Spieleabend', 'act', [], 'yannick', , 'home'],
   ['Lasagne', 'food', [], 'etienne', 'mock-uid'],
   ['Bûche de Noël', 'food', [], 'maman'],
 ];
 // Stimmen gelten Wahl-Einträgen: Aktivität = id, Gericht = "id@mahlzeit"
 const ents = () => entries(st.ideas);
-const st = { ideas: [], votes: {}, closed: {} };
+const st = { ideas: [], votes: {}, closed: {}, polls: [], v2: !new URLSearchParams(location.search).has('v1') };
 const SCEN = ['empty', 'stress', 'veto', 'one', 'closed'];
 if (!SCEN.includes(mode)) {
-  seed.forEach(([name, type, meals, by, u], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000 }));
+  seed.forEach(([name, type, meals, by, u, cat], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000, ...(cat ? { cat } : {}) }));
   const vals = [2, 1, 0, -1, 1, 2, 1, 0];
   for (const p of ['maman', 'papa', 'julien', 'yannick', 'helene']) {
     st.votes[p] = {};
@@ -71,17 +71,21 @@ if (mode === 'closed') {
 }
 
 let cb;
-const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structuredClone(st.votes), closed: { ...st.closed }, uid, ready: true });
+const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structuredClone(st.votes), closed: { ...st.closed }, polls: structuredClone(st.polls), v2: st.v2, uid, ready: true });
 const later = () => queueMicrotask(emit);
 
 // ?slow=ms: Daten kommen verspätet (langsames Netz)
 export function start(f) { const ms = +new URLSearchParams(location.search).get('slow'); if (ms) setTimeout(() => { cb = f; later(); }, ms); else { cb = f; later(); } }
-export function addIdea({ name, type, meals = [], by }) {
+export function addIdea({ name, type, meals = [], by, cat }) {
   const id = 'n' + Math.random().toString(36).slice(2, 8);
-  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now() });
+  st.ideas.push({ id, name: name.trim(), type, meals, by, uid, createdAt: Date.now(), ...(cat ? { cat } : {}) });
   later();
   return id;
 }
+export function setCat(id, cat) { const i = idea(id); if (i) i.cat = cat; later(); }
+export function addPoll({ q, options, by }) { const id = 'p' + Math.random().toString(36).slice(2, 8); st.polls.push({ id, q, options, by, uid, createdAt: Date.now() }); later(); return id; }
+export function setFinal(id, pair) { const p = st.polls.find(p => p.id === id); if (p) { if (pair) p.final = pair; else delete p.final; } later(); }
+export function deletePoll(id) { st.polls = st.polls.filter(p => p.id !== id); later(); }
 const idea = id => st.ideas.find(i => i.id === id);
 export function putOnMeal(id, m) { const i = idea(id); if (i && !i.meals.includes(m)) i.meals.push(m); later(); }
 export function takeOffMeal(id, m) { const i = idea(id); if (i) i.meals = i.meals.filter(x => x !== m); later(); }

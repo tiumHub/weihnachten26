@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../js/logic.js';
+import { catOf } from '../js/config.js';
 
 const P = ['mama', 'papa', 'julien', 'yannick', 'helene', 'etienne'];
 let n = 0;
@@ -259,6 +260,37 @@ test('Ergebnis-Stufen: Liste absteigend, jede Grenze gehört zur besseren Stufe'
     assert.equal(L.level(from), name);
     assert.equal(L.level(from - .001), L.LEVELS[k + 1][0]);
   });
+});
+
+test('Aktivitäten je Gruppe: eigener Favorit, unbekannte Gruppe fehlt nirgends', () => {
+  const ideas = [act('a', { cat: 'out' }), act('b', { cat: 'out' }), act('c', { cat: 'home' })];
+  const votes = { papa: { b: 2, c: 1 } };
+  assert.deepEqual(L.activityRanking(ideas, votes, P, 'out').map((s) => s.idea.id), ['b', 'a']);
+  assert.deepEqual(L.activityRanking(ideas, votes, P, 'home').map((s) => s.idea.id), ['c']);
+  assert.equal(L.activityRanking(ideas, votes, P).length, 3);
+  assert.equal(catOf({ id: 'neu' }), 'side');
+  assert.equal(catOf({ id: 'neu', cat: 'home' }), 'home');
+  assert.equal(catOf({ id: 'bs0cWBxIwRWarj9r2YXH' }), 'out');
+  assert.equal(catOf({ id: 'bs0cWBxIwRWarj9r2YXH', cat: 'side' }), 'side', 'verschoben schlägt die alte Einteilung');
+});
+
+test('Spontanwahl: Karten, Rangliste, Stichwahl mit neuen Stimmen, zurücknehmbar', () => {
+  const p = { id: 'x', q: 'Film?', options: ['A', 'B', 'C'], by: 'papa', uid: 'u1', createdAt: 10 };
+  const items = L.pollItems(p), votes = { papa: { x_0: -1, x_1: 2, x_2: 1 } };
+  assert.deepEqual(items.map((i) => i.id), ['x_0', 'x_1', 'x_2']);
+  assert.equal(L.myCards(items, votes, 'papa', {}).length, 0);
+  assert.equal(L.myCards(items, votes, 'mama', {}).length, 3);
+  const r = L.rank(items, votes, P);
+  assert.deepEqual(r.map((s) => s.idea.name), ['B', 'C', 'A']);
+  assert.ok(L.canFinal(p, r));
+  assert.ok(!L.canFinal(p, L.rank(items, {}, P)), 'ohne Stimmen keine Stichwahl');
+  const f = { ...p, final: [1, 2] }, fi = L.pollItems(f);
+  assert.deepEqual(fi.map((i) => i.name), ['B', 'C']);
+  assert.equal(L.myCards(fi, votes, 'papa', {}).length, 2, 'Stichwahl wird neu bewertet');
+  assert.ok(!L.canFinal(f, L.rank(fi, votes, P)));
+  assert.equal(L.entryOf('x_1', new Map(fi.map((i) => [i.id, i]))), null, 'erste Runde zählt währenddessen nicht');
+  assert.equal(L.entryOf('x_f1', new Map(fi.map((i) => [i.id, i]))).name, 'B');
+  assert.equal(L.canFinal({ ...p, options: ['A', 'B'] }, L.rank(items.slice(0, 2), votes, P)), false);
 });
 
 // ---------- Stresstest: Grenzen und Extremfälle ----------

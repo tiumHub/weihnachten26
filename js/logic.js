@@ -13,7 +13,7 @@ const byName = (a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' });
 // ---------- Gericht und Wahl-Eintrag ----------
 // Ein Gericht existiert genau einmal. meals = bei welchen Mahlzeiten es zur Wahl steht; im Wunschzettel steht es immer.
 // Ein Wahl-Eintrag ist ein Paar (Gericht, Mahlzeit) mit eigenen Stimmen unter dem Schlüssel "gerichtId@mahlzeit".
-// Eine Aktivität ist ein einziger Wahl-Eintrag, Schlüssel = ihre id.
+// Eine Aktivität ist ein einziger Wahl-Eintrag, Schlüssel = ihre id. Ebenso jede Antwort einer Spontanwahl (type 'poll').
 // Löschen trifft immer das Gericht (alle Einträge zugleich); "von der Wahl nehmen" nur einen Eintrag.
 const SEP = '@';
 export const keyOf = (id, meal) => (meal ? id + SEP + meal : id);
@@ -22,16 +22,29 @@ const entry = (i, m) => (m ? { ...i, id: keyOf(i.id, m), dish: i.id, meal: m, me
 
 /** Alle Wahl-Einträge, die gerade zur Wahl stehen. */
 export const entries = (ideas) =>
-  ideas.flatMap((i) => (i.type === 'act' ? [entry(i)] : i.meals.map((m) => entry(i, m))));
+  ideas.flatMap((i) => (i.type !== 'food' ? [entry(i)] : i.meals.map((m) => entry(i, m))));
 
 /** Eintrag zu einem Stimmen-Schlüssel, auch wenn er gerade nicht zur Wahl steht; null, wenn es das Gericht nicht (mehr) gibt. */
 export function entryOf(key, byId) {
   const [id, m] = split(key);
   const i = byId.get(id);
-  if (!i || (i.type === 'act') === !!m) return null;
+  if (!i || (i.type !== 'food') === !!m) return null;
   return entry(i, m);
 }
 const index = (ideas) => new Map(ideas.map((i) => [i.id, i]));
+
+// ---------- Spontanwahl ----------
+// Eine Wahl ist genau ein Dokument {q, options[], final?}. Ihre Antworten verhalten sich wie Aktivitäten (eigene Karte, eigene Stimmen).
+// Stichwahl: final = [Nummer, Nummer] der zwei Besten. Sie bekommen neue Schlüssel, also neue Karten; die Stimmen
+// der ersten Runde bleiben liegen und zählen wieder, wenn die Stichwahl zurückgenommen wird.
+/** Antworten der laufenden Runde. */
+export const pollItems = (p) =>
+  (p.final ?? p.options.map((_, k) => k)).filter((k) => p.options[k] !== undefined).map((k) => ({
+    id: `${p.id}_${p.final ? 'f' : ''}${k}`, k, name: String(p.options[k]), type: 'poll', poll: p.id, q: String(p.q), final: !!p.final,
+    meals: [], by: p.by, uid: p.uid, createdAt: p.createdAt + k,
+  }));
+/** Stichwahl möglich: erste Runde mit mindestens drei Antworten, und es hat schon jemand bewertet. */
+export const canFinal = (p, stats) => !p.final && stats.length > 2 && stats.some((s) => s.rated > 0);
 
 /** Kennzahlen eines Eintrags über alle Personen. */
 export function ideaStats(idea, votes, persons) {
@@ -97,9 +110,9 @@ export const freeVetos = (me, ideas, votes) => budget(ideas, votes) - myVetos(me
 export const mealRanking = (mealId, ideas, votes, persons) =>
   rank(entries(ideas).filter((e) => e.meal === mealId), votes, persons);
 
-/** Rangliste aller Aktivitäten. */
-export const activityRanking = (ideas, votes, persons) =>
-  rank(entries(ideas).filter((e) => e.type === 'act'), votes, persons);
+/** Rangliste der Aktivitäten, mit cat nur diese Gruppe. */
+export const activityRanking = (ideas, votes, persons, cat) =>
+  rank(entries(ideas).filter((e) => e.type === 'act' && (!cat || e.cat === cat)), votes, persons);
 
 /** Wunschzettel: alle Gerichte, älteste zuerst (ob und wo sie zur Wahl stehen, ist nur eine Eigenschaft). */
 export const wishlist = (ideas) =>
