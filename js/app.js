@@ -572,7 +572,7 @@ function ratingInfo() {
   return `<section class="mrow info"><h2>${t('rating')}</h2>
     <h3>${t('yourVote')}</h3><ul class="pts">${votes}</ul>
     <h3>${t('result')}</h3><ul class="lv">${levels}</ul>
-    <div class="rules">${['ruleOpen', 'ruleAnon', 'ruleVeto'].map(k => `<p>${t(k)}</p>`).join('')}</div></section>`;
+    <div class="rules">${['ruleOpen', 'ruleAnon', 'ruleVeto'].map(k => `<p>${t(k, k === 'ruleVeto' ? L.budget(ideas(), V()) : null)}</p>`).join('')}</div></section>`;
 }
 
 // ---------- + Idee ----------

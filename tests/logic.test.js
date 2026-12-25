@@ -11,13 +11,13 @@ const many = (k) => Array.from({ length: k }, (_, i) => act('a' + i));
 
 test('Budget wächst mit mehr Ideen', () => {
   assert.equal(L.budget([], {}), 1);
-  assert.equal(L.budget(many(14), {}), 1);
-  assert.equal(L.budget(many(15), {}), 2);
-  assert.equal(L.budget(many(46), {}), 4);
+  assert.equal(L.budget(many(6), {}), 1);
+  assert.equal(L.budget(many(7), {}), 2);
+  assert.equal(L.budget(many(46), {}), 3);
 });
 
 test('Wunschzettel-Gerichte zählen nicht zum Budget', () => {
-  const ideas = [...many(14), food('w', [])];
+  const ideas = [...many(6), food('w', [])];
   assert.equal(L.budget(ideas, {}), 1);
 });
 
@@ -301,8 +301,8 @@ test('Umfrage: Karten, Rangliste, Stichwahl mit neuen Stimmen, zurücknehmbar', 
 });
 
 // ---------- Stresstest: Grenzen und Extremfälle ----------
-test('Stress: Quote genau an den Grenzen (1 + je volle 15)', () => {
-  for (const [k, q] of [[0, 1], [1, 1], [14, 1], [15, 2], [29, 2], [30, 3], [46, 4], [200, 14]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);
+test('Stress: Quote genau an den Grenzen (1 + Wurzel)', () => {
+  for (const [k, q] of [[0, 1], [1, 1], [6, 1], [7, 2], [26, 2], [27, 3], [59, 3], [60, 4], [106, 4], [107, 5], [200, 6]]) assert.equal(L.budget(many(k), {}), q, `${k} Ideen`);
 });
 
 test('Stress: freies Kontingent wird nie negativ, auch wenn Ideen wegfallen', () => {
@@ -339,7 +339,7 @@ test('Stress: Veto auf von der Wahl genommenem und abgeschlossenem Eintrag', () 
   const votes = { mama: { 'f@m1': 'J', 'f@m2': 'J' } };
   assert.equal(L.myVetos('mama', [f], votes), 2, 'abgenommener Eintrag zählt weiter');
   assert.ok(L.frozen(L.entries([f])[0], { m2: true }), 'abgeschlossen = eingefroren');
-  assert.equal(L.budget([...many(14), food('w', [])], {}), 1, 'Wunschzettel zählt nicht zur Quote');
+  assert.equal(L.budget([...many(6), food('w', [])], {}), 1, 'Wunschzettel zählt nicht zur Quote');
   assert.equal(L.myVetos('mama', [], votes), 0, 'Gericht gelöscht: Vetos frei');
 });
 
