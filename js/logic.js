@@ -97,9 +97,9 @@ export function myVetos(me, ideas, votes, byId = index(ideas)) {
   return Object.entries(votes?.[me] ?? {}).filter(([k, v]) => v === 'J' && entryOf(k, byId)).length;
 }
 
-/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). Quote: 1 + 1 je volle 10 Wahl-Einträge. */
+/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). Quote: 1 + 1 je volle 15 Wahl-Einträge. */
 export function budget(ideas, votes) {
-  const quote = 1 + Math.floor(entries(ideas).length / 10);
+  const quote = 1 + Math.floor(entries(ideas).length / 15);
   const byId = index(ideas);
   const most = Object.keys(votes ?? {}).reduce((m, p) => Math.max(m, myVetos(p, ideas, votes, byId)), 0);
   return Math.max(quote, most);
