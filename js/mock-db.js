@@ -84,7 +84,7 @@ export function addIdea({ name, type, meals = [], by, cat }) {
 }
 export function setCat(id, cat) { const i = idea(id); if (i) i.cat = cat; later(); }
 export function addPoll({ q, options, by }) { const id = 'p' + Math.random().toString(36).slice(2, 8); st.polls.push({ id, q, options, by, uid, createdAt: Date.now() }); later(); return id; }
-export function setFinal(id, pair) { const p = st.polls.find(p => p.id === id); if (p) { if (pair) p.final = pair; else delete p.final; } later(); }
+export function setFinal(id, pair) { const p = st.polls.find(p => p.id === id); if (p) { if (pair) { p.final = pair; p.finalAt = Date.now(); } else { delete p.final; delete p.finalAt; } } later(); }
 export function deletePoll(id) { st.polls = st.polls.filter(p => p.id !== id); later(); }
 const idea = id => st.ideas.find(i => i.id === id);
 export function putOnMeal(id, m) { const i = idea(id); if (i && !i.meals.includes(m)) i.meals.push(m); later(); }

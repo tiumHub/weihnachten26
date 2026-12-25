@@ -45,15 +45,15 @@ const isAdm = () => S.me === 'admin';
 const personName = id => (id === 'admin' ? t('admin') : pName(id));
 // Gerichte und Aktivitäten (je genau einmal). Bewertet werden Wahl-Einträge: Aktivität = id, Gericht je Mahlzeit = "id@m1".
 const ideas = () => S.data.ideas.filter(i => !S.hidden.has(i.id));
-// Spontanwahlen sind keine Ideen: Baum, Stern, Wunschzettel und Veto-Kontingent zählen nur ideas().
+// Umfragen sind keine Ideen: Baum, Stern, Wunschzettel und Veto-Kontingent zählen nur ideas().
 const polls = () => (S.data.polls ?? []).filter(p => !S.hidden.has(p.id)).sort((a, b) => b.createdAt - a.createdAt);
 const pollItems = () => polls().flatMap(L.pollItems);
 const V = () => S.data.votes;
 const mine = () => V()[S.me] || {};
-// Stapel: spontane Wahlen zuerst (sie eilen), dann die Ideen. Die Karte, die gerade oben liegt, bleibt oben.
+// Stapel: Umfragen zuerst (sie eilen), dann die Ideen. Die Karte, die gerade oben liegt, bleibt oben.
 function cards() {
   if (isAdm()) return [];
-  const l = [...L.myCards(pollItems(), V(), S.me, {}), ...L.myCards(ideas(), V(), S.me, S.data.closed)];
+  const l = [...L.myCards(polls().filter(p => L.pollAsks(p)).flatMap(L.pollItems), V(), S.me, {}), ...L.myCards(ideas(), V(), S.me, S.data.closed)];
   const k = l.findIndex(c => c.id === S.top);
   return k > 0 ? [l[k], ...l.slice(0, k), ...l.slice(k + 1)] : l;
 }
@@ -61,8 +61,8 @@ const free = () => Math.max(0, L.freeVetos(S.me, ideas(), V()));
 const myMeals = () => (isAdm() ? MEALS : mealsOf(S.me));
 const isClosed = m => !!S.data.closed[m];
 const canDel = i => i.type !== 'poll' && L.canDelete(i, V(), S.data.uid, isAdm(), S.me);
-// Eine Wahl löscht, wer sie gestartet hat (auch wenn schon bewertet wurde: sie ist für den Moment), oder der Admin.
-const canDelPoll = p => isAdm() || (p.uid === S.data.uid && p.by === S.me);
+// Stichwahl und Löschen einer Umfrage, Verschieben einer Aktivität: nur wer sie angelegt hat, oder der Admin.
+const owns = p => isAdm() || (p.uid === S.data.uid && p.by === S.me);
 // Verweis auf den Reiter Stimmen mitten im Satz (auf der Seite Stimmen selbst nur das Wort)
 const votesLink = here => (here ? `<b>${t('votes')}</b>` : `<button class="link inl" data-a="tabgo" data-v="votes">${t('votes')}</button>`);
 const names = ids => ids.map(p => esc(personName(p))).join(' &amp; ');
@@ -163,7 +163,7 @@ function renderChrome(page) {
   let f = $('#fab');
   if (!f) { f = document.createElement('button'); f.id = 'fab'; f.className = 'fab'; f.dataset.a = 'add'; document.body.append(f); }
   f.dataset.where = page;
-  put(f, `${icon('plus', 22)}<span>${t('idea')}</span>`);
+  put(f, `${icon('plus', 22)}<span>${t(page === 'kitchen' ? 'idea' : 'isNew')}</span>`); // Küche: nur Gerichte. Übersicht: auch Aktivität und Umfrage
   f.hidden = isAdm() || !(page === 'home' || page === 'kitchen') || (page === 'home' && !!S.ask); // Veto-Erklärung offen: Knopf tritt zurück
 }
 
@@ -337,14 +337,14 @@ function mealCell(m, covered, i) {
 function fixedCell(f, kind) {
   return `<button class="cell ${kind} fx" data-a="zoom" data-v="${f.id}"><span class="pin">${icon('pin', 11)}</span><span class="in"><span class="nm">${esc(tx(f))}</span></span></button>`;
 }
-// Aktivitäten 25.–26.: von jeder Gruppe der Favorit, alle gleichberechtigt. Das Zeichen steht für die Gruppe (Name in der Detailansicht).
+// Aktivitäten 25.–26.: von jeder Gruppe der Favorit, alle gleichberechtigt. Jede Zeile ist eine eigene Tür zu ihrer Gruppe.
 function actCell(covered) {
-  const line = c => { const [top] = L.activityRanking(ideas(), V(), PERSON_IDS, c); return `<span class="cat">${icon(c, 17)}${!S.seen || (top && covered) ? PH : top ? `<span class="nm">${esc(top.idea.name)}</span>` : '<span class="dash">–</span>'}</span>`; };
+  const line = c => { const [top] = L.activityRanking(ideas(), V(), PERSON_IDS, c); return `<button class="cat" data-a="zoom" data-v="act-${c}">${icon(c, 17)}${!S.seen || (top && covered) ? PH : top ? `<span class="nm">${esc(top.idea.name)}</span>` : '<span class="dash">–</span>'}</button>`; };
   const body = CATS.map(line).join('');
-  return `<button class="cell act span2" data-a="zoom" data-v="act"><span class="in">${body}</span></button>`;
+  return `<div class="cell act cats span2"><div class="in">${body}</div></div>`;
 }
 
-// Spontane Wahl: ein Feld über die ganze Breite, liest sich wie ein Termin (Frage, darunter was vorn liegt).
+// Umfrage: ein Feld über die ganze Breite, liest sich wie ein Termin (Frage, darunter was vorn liegt).
 function pollCell(p, covered) {
   const [top] = L.rank(L.pollItems(p), V(), PERSON_IDS);
   return `<div class="rl">${t(p.final ? 'final' : 'poll')}</div><button class="cell poll" data-a="zoom" data-v="poll-${p.id}"><span class="in"><span class="lead">${esc(p.q)}</span>${covered ? PH : top?.rated ? `<span class="nm">${esc(top.idea.name)}</span>` : '<span class="dash">–</span>'}</span></button>`;
@@ -389,7 +389,7 @@ document.fonts?.ready.then(fitCells);
 // ---------- Hineinzoomen ----------
 // Das Feld wächst zur ganzen Übersicht (Clip-Pfad vom Feld aus), zurück schrumpft es an seinen Platz.
 function zoomInfo(key) {
-  if (key === 'act') return { title: t('actRange') };
+  if (key.startsWith('act-')) { const cat = key.slice(4); return CATS.includes(cat) ? { cat, title: t(cat) } : null; }
   if (key.startsWith('poll-')) { const poll = polls().find(p => 'poll-' + p.id === key); return poll ? { poll, title: poll.q } : null; }
   const m = meal(key);
   if (m) return { m, title: mealLabel(m), picks: m.brunch ? 0 : 1 };
@@ -400,7 +400,7 @@ function zoomInfo(key) {
 // Kopfzeile einer Mahlzeit: was feststeht oder was sie besonders macht, groß; sonst nichts.
 const mealLead = m => (m.lead ? `${tx(m.lead)} …` : m.brunch ? t('brunch') : '');
 function clipOf(key) {
-  const b = $('#board'), cell = b?.querySelector(`.cell[data-v="${key}"]`);
+  const b = $('#board'), cell = b?.querySelector(`[data-a="zoom"][data-v="${key}"]`);
   if (!cell) return null;
   const br = b.getBoundingClientRect(), cr = cell.getBoundingClientRect();
   return `inset(${cr.top - br.top}px ${br.right - cr.right}px ${br.bottom - cr.bottom}px ${cr.left - br.left}px round 12px)`;
@@ -414,11 +414,13 @@ function zoomBody(key, z) {
     const p = z.poll, list = L.rank(L.pollItems(p), V(), PERSON_IDS);
     return `<p class="zsub">${t('pollBy', names([p.by]))}${p.final ? ` · ${t('final')}` : ''}</p>
       <ol class="rank">${list.map((s, k) => rankItem(s, null, false, k === 0 && s.rated > 0)).join('')}</ol>
-      ${L.canFinal(p, list) || canDelPoll(p) ? `<div class="pacts">${L.canFinal(p, list) ? `<button class="pill ghost" data-a="final" data-v="${p.id}">${t('finalGo')}</button>` : ''}
-        ${canDelPoll(p) ? `<button class="link quiet" data-a="delPoll" data-v="${p.id}">${icon('trash', 16)}${t('pollDel')}</button>` : ''}</div>` : ''}`;
+      ${owns(p) ? `<div class="pacts">${L.canFinal(p, list) ? `<button class="pill ghost" data-a="final" data-v="${p.id}">${t('finalGo')}</button>` : ''}
+        <button class="link quiet" data-a="delPoll" data-v="${p.id}">${icon('trash', 16)}${t('pollDel')}</button></div>` : ''}`;
   }
-  if (!z.m) return CATS.map(c => { const list = L.activityRanking(ideas(), V(), PERSON_IDS, c);
-    return `<section class="zcat"><h3>${icon(c, 20)}${t(c)}</h3>${list.length ? `<ol class="rank">${list.map((s, k) => rankItem(s, null, false, k === 0)).join('')}</ol>` : `<p class="muted">${t('noneYet')}</p>`}</section>`; }).join('');
+  if (z.cat) {
+    const list = L.activityRanking(ideas(), V(), PERSON_IDS, z.cat);
+    return `<p class="zsub">${t('actRange')}</p>${list.length ? `<ol class="rank">${list.map((s, k) => rankItem(s, null, false, k === 0)).join('')}</ol>` : `<p class="muted zempty">${t('noneYet')}</p>`}`;
+  }
   const m = z.m;
   const list = L.mealRanking(key, ideas(), V(), PERSON_IDS);
   const lead = mealLead(m);
@@ -433,10 +435,10 @@ function openZoom(key) {
   const fresh = !p || p.dataset.key !== key || p.classList.contains('closing');
   if (!p || p.classList.contains('closing')) { p?.remove(); p = document.createElement('div'); p.id = 'zoomp'; p.className = 'zoomp'; b.append(p); }
   p.dataset.key = key;
-  p.classList.toggle('isact', key === 'act' || z.f?.slot === 'act');
+  p.classList.toggle('isact', !!z.cat || z.f?.slot === 'act');
   p.classList.toggle('ispoll', !!z.poll);
   put(p, `<div class="zhead"><button class="back" data-a="back" aria-label="${t('back')}">${icon('back', 22)}</button>
-      <span class="zt">${esc(z.title)}</span>${z.m && isClosed(key) ? `<span class="lock">${icon('lock', 14)}</span>` : ''}</div>
+      <span class="zt">${z.cat ? icon(z.cat, 22) : ''}${esc(z.title)}</span>${z.m && isClosed(key) ? `<span class="lock">${icon('lock', 14)}</span>` : ''}</div>
     <div class="zbody">${zoomBody(key, z)}</div>`);
   b.classList.add('zoomed');
   if (fresh && !reduced) {
@@ -474,8 +476,8 @@ function rankItem(s, mealId, inKitchen, top) {
     inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${dish}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
     isAdm() && s.idea.type !== 'poll' ? `<button class="pill mini danger" data-a="del" data-v="${dish}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
-  // Falsch einsortiert? Jeder darf eine Aktivität in eine andere Gruppe schieben; die Stimmen bleiben.
-  const move = s.idea.type === 'act' && S.data.v2 ? `<div class="wg"><span class="lab">${t('moveTo')}</span><div class="moves">${CATS.filter(c => c !== s.idea.cat).map(c => `<button class="link" data-a="cat" data-v="${c}" data-id="${dish}">${icon(c, 17)}${t(c)}</button>`).join('')}</div></div>` : '';
+  // Falsch einsortiert? Wer sie eingetragen hat (oder der Admin) schiebt sie in eine andere Gruppe; die Stimmen bleiben.
+  const move = s.idea.type === 'act' && S.data.v2 && owns(s.idea) ? `<div class="wg"><span class="lab">${t('moveTo')}</span><div class="moves">${CATS.filter(c => c !== s.idea.cat).map(c => `<button class="link" data-a="cat" data-v="${c}" data-id="${dish}">${icon(c, 17)}${t(c)}</button>`).join('')}</div></div>` : '';
   return `<li class="rk${top ? ' top' : ''}${open ? ' open' : ''}" data-k="${esc(id)}"><button class="rk-main" data-a="krow" data-v="${id}" aria-expanded="${open}">${levelSym(L.level(s.score))}<span class="nm">${esc(s.idea.name)}</span><span class="n">${s.rated}/6</span>${icon('chevron', 12)}</button>
     ${open ? `<div class="kfold">${whoRated(id)}${move}${acts ? `<div class="kacts">${acts}</div>` : ''}</div>` : ''}</li>`;
 }
@@ -576,7 +578,7 @@ function ratingInfo() {
 // ---------- + Idee ----------
 function openAdd(where) {
   const km = where === 'kitchen' && S.kmeal && !isClosed(S.kmeal) ? S.kmeal : null;
-  S.add = { type: where === 'kitchen' ? 'food' : null, dest: km || 'wish', name: '', cat: null, opts: ['', ''] };
+  S.add = { where, type: where === 'kitchen' ? 'food' : null, dest: km || 'wish', name: '', cat: null, opts: ['', ''] };
   history.pushState({ sheet: 1, d: depth }, '');
   renderSheet(true);
   setTimeout(() => $('#addName')?.focus(), reduced ? 0 : 150);
@@ -589,7 +591,7 @@ function renderSheet(first) {
   const team = mealsOf(S.me).filter(m => !isClosed(m.id));
   const dests = a.type === 'food' && team.length
     ? `<div class="choice">${[['wish', t('wish'), ''], ...team.map(m => [m.id, mealLabel(m), icon('plate', 15)])].map(([v, l, ic]) => `<button type="button" class="opt${a.dest === v ? ' on' : ''}" data-a="dest" data-v="${v}" aria-pressed="${a.dest === v}">${ic}${esc(l)}</button>`).join('')}</div>` : '';
-  const types = `<div class="choice">${[['food', 'plate'], ['act', 'straw'], ...(S.data.v2 ? [['poll', 'poll']] : [])].map(([v, ic]) => `<button type="button" class="opt${a.type === v ? ' on' : ''}" data-a="type" data-v="${v}" aria-pressed="${a.type === v}">${icon(ic, 16)}${t(v)}</button>`).join('')}</div>`;
+  const types = a.where === 'kitchen' ? '' : `<div class="choice">${[['food', 'plate'], ['act', 'straw'], ...(S.data.v2 ? [['poll', 'poll']] : [])].map(([v, ic]) => `<button type="button" class="opt${a.type === v ? ' on' : ''}" data-a="type" data-v="${v}" aria-pressed="${a.type === v}">${icon(ic, 16)}${t(v)}</button>`).join('')}</div>`;
   if (first) {
     el.innerHTML = `<div class="scrim" data-a="closeAdd"></div><form class="sheet" id="addForm" autocomplete="off" role="dialog" aria-modal="true">
       <input class="field" id="addName" maxlength="60" placeholder="${t('namePh')}" aria-label="${t('idea')}" enterkeyhint="done">
@@ -761,14 +763,16 @@ document.addEventListener('click', e => {
     case 'delPoll': back(); return del(v, db.deletePoll);
     case 'undoPoll': hideToast(); return db.deletePoll(v);
     case 'final': {
-      const p = polls().find(x => x.id === v); if (!p || p.final) return;
+      const p = polls().find(x => x.id === v); if (!p || p.final || !owns(p)) return;
       db.setFinal(v, L.rank(L.pollItems(p), V(), PERSON_IDS).slice(0, 2).map(s => s.idea.k));
       undoStack.push(() => db.setFinal(v, null));
       return showToast(`<span>${t('finalOn')}</span><button class="pill mini light" data-a="undoFinal" data-v="${v}">${t('undo')}</button>`, 5600);
     }
     case 'undoFinal': hideToast(); return db.setFinal(v, null);
     case 'cat': { const id = b.dataset.id, was = ideas().find(i => i.id === id)?.cat; if (!was) return;
-      db.setCat(id, v); undoStack.push(() => db.setCat(id, was)); return; }
+      db.setCat(id, v); undoStack.push(() => db.setCat(id, was));
+      return showToast(`<span>${t('moved', t(v))}</span><button class="pill mini light" data-a="undoCat" data-v="${was}" data-id="${id}">${t('undo')}</button>`, 5600); }
+    case 'undoCat': hideToast(); return db.setCat(b.dataset.id, v);
     case 'krow': S.kopen = S.kopen === v ? null : v; return render();
     case 'row': S.open = S.open === v ? null : v; S.ask = null; return render();
     case 'change': {

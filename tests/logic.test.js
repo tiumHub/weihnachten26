@@ -274,7 +274,14 @@ test('Aktivitäten je Gruppe: eigener Favorit, unbekannte Gruppe fehlt nirgends'
   assert.equal(catOf({ id: 'bs0cWBxIwRWarj9r2YXH', cat: 'side' }), 'side', 'verschoben schlägt die alte Einteilung');
 });
 
-test('Spontanwahl: Karten, Rangliste, Stichwahl mit neuen Stimmen, zurücknehmbar', () => {
+test('Umfrage: fragt 24 Stunden, die Stichwahl beginnt neu', () => {
+  const h = 3600e3, p = { createdAt: 0 };
+  assert.ok(L.pollAsks(p, 23 * h)); assert.ok(!L.pollAsks(p, 24 * h));
+  const f = { ...p, final: [0, 1], finalAt: 23 * h };
+  assert.ok(L.pollAsks(f, 40 * h)); assert.ok(!L.pollAsks(f, 47 * h));
+});
+
+test('Umfrage: Karten, Rangliste, Stichwahl mit neuen Stimmen, zurücknehmbar', () => {
   const p = { id: 'x', q: 'Film?', options: ['A', 'B', 'C'], by: 'papa', uid: 'u1', createdAt: 10 };
   const items = L.pollItems(p), votes = { papa: { x_0: -1, x_1: 2, x_2: 1 } };
   assert.deepEqual(items.map((i) => i.id), ['x_0', 'x_1', 'x_2']);

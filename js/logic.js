@@ -33,8 +33,8 @@ export function entryOf(key, byId) {
 }
 const index = (ideas) => new Map(ideas.map((i) => [i.id, i]));
 
-// ---------- Spontanwahl ----------
-// Eine Wahl ist genau ein Dokument {q, options[], final?}. Ihre Antworten verhalten sich wie Aktivitäten (eigene Karte, eigene Stimmen).
+// ---------- Umfrage (spontane Wahl) ----------
+// Eine Umfrage ist genau ein Dokument {q, options[], final?}. Ihre Antworten verhalten sich wie Aktivitäten (eigene Karte, eigene Stimmen).
 // Stichwahl: final = [Nummer, Nummer] der zwei Besten. Sie bekommen neue Schlüssel, also neue Karten; die Stimmen
 // der ersten Runde bleiben liegen und zählen wieder, wenn die Stichwahl zurückgenommen wird.
 /** Antworten der laufenden Runde. */
@@ -43,6 +43,8 @@ export const pollItems = (p) =>
     id: `${p.id}_${p.final ? 'f' : ''}${k}`, k, name: String(p.options[k]), type: 'poll', poll: p.id, q: String(p.q), final: !!p.final,
     meals: [], by: p.by, uid: p.uid, createdAt: p.createdAt + k,
   }));
+/** Eine Umfrage fragt 24 Stunden lang (ab Start bzw. Stichwahl). Danach liegt sie bei niemandem mehr auf dem Stapel, das Ergebnis bleibt. */
+export const pollAsks = (p, now = Date.now()) => now - (p.final ? p.finalAt ?? p.createdAt : p.createdAt) < 24 * 3600e3;
 /** Stichwahl möglich: erste Runde mit mindestens drei Antworten, und es hat schon jemand bewertet. */
 export const canFinal = (p, stats) => !p.final && stats.length > 2 && stats.some((s) => s.rated > 0);
 

@@ -50,7 +50,7 @@ export function start(onData) {
     // Spontanwahlen und Gruppen brauchen die neuen Regeln (firebase/firestore.rules). Solange die nicht veröffentlicht sind,
     // lehnt der Server diese Abfrage ab: v2 bleibt aus, die Oberfläche blendet beides aus, alles andere läuft normal.
     onSnapshot(collection(db, 'polls'), snap => {
-      s.polls = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, ...x, options: x.options ?? [], createdAt: x.createdAt?.toMillis?.() ?? Date.now() }; });
+      s.polls = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, ...x, options: x.options ?? [], createdAt: x.createdAt?.toMillis?.() ?? Date.now(), ...(x.final ? { finalAt: x.finalAt?.toMillis?.() ?? Date.now() } : {}) }; });
       if (!snap.empty || !snap.metadata.fromCache) s.v2 = true;
       emit();
     }, () => { s.polls = []; s.v2 = false; emit(); });
@@ -75,7 +75,7 @@ export function addPoll({ q, options, by }) {
   return ref.id;
 }
 /** Stichwahl zwischen zwei Antworten (Nummern); null nimmt sie zurück. */
-export const setFinal = (id, pair) => w(updateDoc(doc(db, 'polls', id), { final: pair ?? deleteField() }));
+export const setFinal = (id, pair) => w(updateDoc(doc(db, 'polls', id), { final: pair ?? deleteField(), finalAt: pair ? serverTimestamp() : deleteField() }));
 export const deletePoll = id => w(deleteDoc(doc(db, 'polls', id)));
 export const putOnMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayUnion(mealId) }));
 export const takeOffMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayRemove(mealId) }));
