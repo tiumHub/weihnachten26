@@ -46,23 +46,28 @@ const personName = id => (id === 'admin' ? t('admin') : pName(id));
 // Gerichte und Aktivitäten (je genau einmal). Bewertet werden Wahl-Einträge: Aktivität = id, Gericht je Mahlzeit = "id@m1".
 const ideas = () => S.data.ideas.filter(i => !S.hidden.has(i.id));
 // Umfragen sind keine Ideen: Baum, Stern, Wunschzettel und Veto-Kontingent zählen nur ideas().
-const polls = () => (S.data.polls ?? []).filter(p => !S.hidden.has(p.id)).sort((a, b) => b.createdAt - a.createdAt);
+const polls = () => (S.data.polls ?? []).filter(p => !S.hidden.has(p.id)).sort((a, b) => b.createdAt - a.createdAt)
+  .map(p => ({ ...p, more: (S.data.answers ?? []).filter(a => a.poll === p.id && !S.hidden.has(a.id)) }));
 const pollItems = () => polls().flatMap(L.pollItems);
 const V = () => S.data.votes;
 const mine = () => V()[S.me] || {};
 // Stapel: Umfragen zuerst (sie eilen), dann die Ideen. Die Karte, die gerade oben liegt, bleibt oben.
 function cards() {
   if (isAdm()) return [];
-  const l = [...L.myCards(polls().filter(p => L.pollAsks(p)).flatMap(L.pollItems), V(), S.me, {}), ...L.myCards(ideas(), V(), S.me, S.data.closed)];
+  const l = [...L.myCards(pollItems().filter(i => L.pollAsks(i)), V(), S.me, {}), ...L.myCards(ideas(), V(), S.me, S.data.closed)];
   const k = l.findIndex(c => c.id === S.top);
   return k > 0 ? [l[k], ...l.slice(0, k), ...l.slice(k + 1)] : l;
 }
 const free = () => Math.max(0, L.freeVetos(S.me, ideas(), V()));
 const myMeals = () => (isAdm() ? MEALS : mealsOf(S.me));
 const isClosed = m => !!S.data.closed[m];
-const canDel = i => i.type !== 'poll' && L.canDelete(i, V(), S.data.uid, isAdm(), S.me);
+// Eine ergänzte Option wie eine Idee; die Optionen vom Start gehören zur Umfrage.
+const canDel = i => (i.type !== 'poll' || (i.added && !i.final)) && L.canDelete(i, V(), S.data.uid, isAdm(), S.me);
 // Stichwahl und Löschen einer Umfrage, Verschieben einer Aktivität: nur wer sie angelegt hat, oder der Admin.
 const owns = p => isAdm() || (p.uid === S.data.uid && p.by === S.me);
+// Optionen ergänzen darf jeder, solange keine Stichwahl läuft.
+const canAddOpt = p => !!p && S.data.v3 && !p.final && !isAdm();
+const optDoor = p => (canAddOpt(p) ? `<button class="link" data-a="addOpt" data-v="${p.id}">${icon('plus', 16)}${t('opt')}</button>` : '');
 // Verweis auf den Reiter Stimmen mitten im Satz (auf der Seite Stimmen selbst nur das Wort)
 const votesLink = here => (here ? `<b>${t('votes')}</b>` : `<button class="link inl" data-a="tabgo" data-v="votes">${t('votes')}</button>`);
 const names = ids => ids.map(p => esc(personName(p))).join(' &amp; ');
@@ -209,6 +214,12 @@ function handHTML(id, f) {
   return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2};--f:${fl};--n:${f}" aria-label="${t('vJ')}">${jokerSVG(56)}</button>`).join('');
 }
 
+// Alle Optionen der Umfrage unter der Skala: welche gerade dran ist, was ich den anderen schon gegeben habe, und die Tür zum Ergänzen.
+function optsHTML(p, id) {
+  const my = mine();
+  return `<div class="opts">${L.pollItems(p).map(i => `<span class="oc${i.id === id ? ' on' : ''}${S.flash === i.id ? ' fresh' : ''}">${my[i.id] === undefined ? '' : symbolSVG(Number(my[i.id]), 18)}<span>${esc(i.name)}</span></span>`).join('')}${optDoor(p)}</div>`;
+}
+
 // Der Stapel liegt auf der unscharfen Übersicht, die Joker mit Abstand darunter.
 // Die Karte liest sich als Satz: (Zeit) · was feststeht · der Vorschlag.
 function renderStage(cs) {
@@ -219,7 +230,9 @@ function renderStage(cs) {
   const c = cs[0];
   const fresh = st.querySelector('.vcard')?.dataset.id !== c.id;
   const m = c.type === 'food' && c.meals.length === 1 ? meal(c.meals[0]) : null;
-  const forText = c.type === 'poll' ? (c.final ? t('final') : t('poll')) : c.type === 'act' ? `${t('actRange')} · ${t(c.cat)}` : c.meals.map(id => mealLabel(meal(id))).join(' / ');
+  const poll = c.type === 'poll' ? polls().find(p => p.id === c.poll) : null;
+  const its = poll ? L.pollItems(poll) : [];
+  const forText = poll ? `${t(c.final ? 'final' : 'poll')} · ${t('optOf', { k: its.findIndex(i => i.id === c.id) + 1, n: its.length })}` : c.type === 'act' ? `${t('actRange')} · ${t(c.cat)}` : c.meals.map(id => mealLabel(meal(id))).join(' / ');
   const hint = m?.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
   const lead = c.type === 'poll' ? c.q : m?.lead ? tx(m.lead) : m?.brunch ? t('brunchLead') : '';
   const n = cs.length;
@@ -232,10 +245,11 @@ function renderStage(cs) {
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
       <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
         <div class="for">${esc(forText)}</div>${hint}
-        ${canDel(c) ? `<button class="x del" data-a="del" data-v="${c.dish}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
+        ${canDel(c) ? `<button class="x del" data-a="${poll ? 'delOpt' : 'del'}" data-v="${poll ? c.k : c.dish}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
         ${lead ? `<div class="lead">${esc(lead)}</div>` : ''}
         <h2 class="name${nameClass(c.name)}${lead ? ' after' : ''}">${esc(c.name)}</h2>
         <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
+        ${poll ? optsHTML(poll, c.id) : ''}
       </article>
       ${n > 1 ? `<span class="count" aria-label="${n}">${n}</span>` : ''}
     </div>
@@ -414,6 +428,7 @@ function zoomBody(key, z) {
     const p = z.poll, list = L.rank(L.pollItems(p), V(), PERSON_IDS);
     return `<p class="zsub">${t('pollBy', names([p.by]))}${p.final ? ` · ${t('final')}` : ''}</p>
       <ol class="rank">${list.map((s, k) => rankItem(s, null, false, k === 0 && s.rated > 0)).join('')}</ol>
+      ${canAddOpt(p) ? `<div class="addopt">${optDoor(p)}</div>` : ''}
       ${owns(p) ? `<div class="pacts">${L.canFinal(p, list) ? `<button class="pill ghost" data-a="final" data-v="${p.id}">${t('finalGo')}</button>` : ''}
         <button class="link quiet" data-a="delPoll" data-v="${p.id}">${icon('trash', 16)}${t('pollDel')}</button></div>` : ''}`;
   }
@@ -474,6 +489,7 @@ function rankItem(s, mealId, inKitchen, top) {
   const id = s.idea.id, dish = s.idea.dish, open = S.kopen === id;
   const acts = [
     inKitchen && mealId && !isClosed(mealId) ? `<button class="link" data-a="unplate" data-v="${dish}" data-m="${mealId}">${icon('minus', 16)}${t('offBallot')}</button>` : '',
+    isAdm() && s.idea.added && !s.idea.final ? `<button class="pill mini danger" data-a="delOpt" data-v="${s.idea.k}">${icon('trash', 15)}${t('del')}</button>` : '',
     isAdm() && s.idea.type !== 'poll' ? `<button class="pill mini danger" data-a="del" data-v="${dish}">${icon('trash', 15)}${t('del')}</button>` : '',
   ].join('');
   // Falsch einsortiert? Wer sie eingetragen hat (oder der Admin) schiebt sie in eine andere Gruppe; die Stimmen bleiben.
@@ -583,11 +599,42 @@ function openAdd(where) {
   renderSheet(true);
   setTimeout(() => $('#addName')?.focus(), reduced ? 0 : 150);
 }
+// Dasselbe Blatt, nur mit der Frage darüber und einem Feld
+function openAddOpt(id) {
+  if (!canAddOpt(polls().find(p => p.id === id))) return;
+  S.add = { type: 'opt', poll: id, name: '' };
+  history.pushState({ sheet: 1, d: depth }, '');
+  renderSheet(true);
+  setTimeout(() => $('#addName')?.focus(), reduced ? 0 : 150);
+}
+function renderOptSheet(el, first) {
+  const a = S.add, p = polls().find(x => x.id === a.poll);
+  if (first) el.innerHTML = `<div class="scrim" data-a="closeAdd"></div><form class="sheet" id="addForm" autocomplete="off" role="dialog" aria-modal="true" aria-label="${t('opt')}">
+      <p class="sq">${esc(p?.q ?? '')}</p>
+      <input class="field" id="addName" maxlength="60" placeholder="${t('optMine')}" aria-label="${t('optMine')}" enterkeyhint="done">
+      <div class="similar" id="similar" aria-live="polite"></div>
+      <button class="pill wide" id="addGo" type="submit">${t('add')}</button></form>`;
+  const name = a.name.trim(), sim = p ? L.similar(name, L.pollItems(p)) : [];
+  $('#similar').innerHTML = sim.length ? `${t('exists')} ${sim.map(i => `<b>${esc(i.name)}</b>`).join(', ')}` : '';
+  $('#addGo').disabled = !name || (!!p && L.hasOption(p, name));
+}
+function saveOpt() {
+  const name = S.add.name.trim().slice(0, 60), p = polls().find(x => x.id === S.add.poll);
+  if (!name) return;
+  if (canAddOpt(p) && L.hasOption(p, name)) return renderSheet(); // eben von jemand anderem ergänzt
+  history.back();
+  if (!canAddOpt(p)) return showToast(`<span>${t('optShut')}</span>`, 3500);
+  const id = db.addAnswer({ poll: p.id, name, by: S.me }), key = `${p.id}_${id}`;
+  S.flash = key; setTimeout(() => { if (S.flash === key) S.flash = null; }, 1200);
+  undoStack.push(() => db.deleteAnswer(id));
+  showToast(`<span>${t('optOn')}</span><button class="pill mini light" data-a="undoOpt" data-v="${id}">${t('undo')}</button>`, 5600);
+}
 function renderSheet(first) {
   const el = $('#sheet');
   if (!S.add) { el.innerHTML = ''; el.hidden = true; $('#fab')?.focus({ preventScroll: true }); return; }
   el.hidden = false;
   const a = S.add;
+  if (a.type === 'opt') return renderOptSheet(el, first);
   const team = mealsOf(S.me).filter(m => !isClosed(m.id));
   const dests = a.type === 'food' && team.length
     ? `<div class="choice">${[['wish', t('wish'), ''], ...team.map(m => [m.id, mealLabel(m), icon('plate', 15)])].map(([v, l, ic]) => `<button type="button" class="opt${a.dest === v ? ' on' : ''}" data-a="dest" data-v="${v}" aria-pressed="${a.dest === v}">${ic}${esc(l)}</button>`).join('')}</div>` : '';
@@ -595,15 +642,15 @@ function renderSheet(first) {
   if (first) {
     el.innerHTML = `<div class="scrim" data-a="closeAdd"></div><form class="sheet" id="addForm" autocomplete="off" role="dialog" aria-modal="true">
       <input class="field" id="addName" maxlength="60" placeholder="${t('namePh')}" aria-label="${t('idea')}" enterkeyhint="done">
-      <div class="similar" id="similar" aria-live="polite"></div><div id="addOpts"></div><div id="pollOpts" hidden></div>
+      <div class="similar" id="similar" aria-live="polite"></div><div id="addOpts"></div><div id="pollOpts" hidden></div><p class="how" id="how" hidden>${t(S.data.v3 ? 'pollHowAdd' : 'pollHow')}</p>
       <button class="pill wide" id="addGo" type="submit">${t('add')}</button></form>`;
   }
   const cats = a.type === 'act' && S.data.v2 ? `<div class="choice">${CATS.map(c => `<button type="button" class="opt${a.cat === c ? ' on' : ''}" data-a="acat" data-v="${c}" aria-pressed="${a.cat === c}">${icon(c, 16)}${t(c)}</button>`).join('')}</div>` : '';
   put($('#addOpts'), types + dests + cats);
   $('#addName').placeholder = t(a.type === 'poll' ? 'pollPh' : 'namePh');
-  // Antworten einer Wahl: Felder nur ergänzen, nie neu zeichnen (sonst ginge beim Tippen der Fokus verloren)
+  // Optionen einer Umfrage: Felder nur ergänzen, nie neu zeichnen (sonst ginge beim Tippen der Fokus verloren)
   const box = $('#pollOpts');
-  box.hidden = a.type !== 'poll';
+  box.hidden = $('#how').hidden = a.type !== 'poll';
   if (a.type === 'poll') while (box.children.length < a.opts.length) {
     const k = box.children.length;
     box.insertAdjacentHTML('beforeend', `<input class="field po" data-k="${k}" maxlength="60" placeholder="${t('optPh', k + 1)}" aria-label="${t('optPh', k + 1)}" enterkeyhint="next">`);
@@ -613,9 +660,10 @@ function renderSheet(first) {
   $('#addGo').textContent = t(a.type === 'poll' ? 'pollGo' : 'add');
   $('#addGo').disabled = !(a.name.trim() && a.type && (a.type !== 'act' || a.cat || !S.data.v2) && (a.type !== 'poll' || answers(a).length > 1));
 }
-// Antworten ohne leere und doppelte
+// Optionen ohne leere und doppelte
 const answers = a => a.opts.map(o => o.trim()).filter((o, i, l) => o && l.findIndex(x => x.toLowerCase() === o.toLowerCase()) === i);
 function saveAdd() {
+  if (S.add.type === 'opt') return saveOpt();
   const a = S.add; const name = a.name.trim().slice(0, 60);
   if (!name || !a.type) return;
   if (a.type === 'poll') {
@@ -719,7 +767,7 @@ document.addEventListener('input', e => {
   } else return;
   renderSheet();
 });
-// Enter in einer Antwort springt ins nächste leere Feld; gibt es keins, startet die Wahl
+// Enter in einer Option springt ins nächste leere Feld; gibt es keins, startet die Wahl
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches?.('.po, #addName') || S.add?.type !== 'poll') return;
   const next = [...document.querySelectorAll('.po')].find(x => !x.value.trim() && x !== e.target);
@@ -729,7 +777,7 @@ document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id =
 
 // Schreiben geht erst, wenn die Verbindung steht (sonst träfe es veraltete Daten). Bis dahin merkt sich die App
 // den letzten Tipp und holt ihn nach; gibt es den Knopf dann nicht mehr (z. B. Idee gelöscht), verfällt er.
-const WRITES = new Set(['rate', 'veto', 'vetoGo', 'change', 'retract', 'plate', 'unplate', 'closeMeal', 'del', 'cat', 'final', 'delPoll']);
+const WRITES = new Set(['rate', 'veto', 'vetoGo', 'change', 'retract', 'plate', 'unplate', 'closeMeal', 'del', 'cat', 'final', 'delPoll', 'delOpt']);
 function whenLive(fn, el) {
   if (S.ready) return fn();
   document.querySelector('.wait')?.classList.remove('wait');
@@ -761,6 +809,9 @@ document.addEventListener('click', e => {
     case 'del': return del(v);
     case 'undoDel': return restore(v);
     case 'delPoll': back(); return del(v, db.deletePoll);
+    case 'addOpt': return openAddOpt(v);
+    case 'delOpt': return del(v, db.deleteAnswer);
+    case 'undoOpt': hideToast(); return db.deleteAnswer(v);
     case 'undoPoll': hideToast(); return db.deletePoll(v);
     case 'final': {
       const p = polls().find(x => x.id === v); if (!p || p.final || !owns(p)) return;
@@ -815,7 +866,7 @@ function onData(d) {
   const first = !S.ready;
   S.data = sorted(d); S.ready = S.seen = true;
   if (first) S.covered = null;
-  if (SNAP) try { localStorage.setItem(SNAP, JSON.stringify({ ideas: d.ideas, votes: d.votes, closed: d.closed, polls: d.polls, v2: d.v2, uid: d.uid })); } catch {}
+  if (SNAP) try { localStorage.setItem(SNAP, JSON.stringify({ ideas: d.ideas, votes: d.votes, closed: d.closed, polls: d.polls, answers: d.answers, v2: d.v2, v3: d.v3, uid: d.uid })); } catch {}
   render();
   if (first) { document.querySelector('.wait')?.classList.remove('wait'); const f = S.later; S.later = null; f?.(); }
 }

@@ -25,7 +25,7 @@ const w = p => { p.catch(e => onError(e)); };
 
 /** Meldet anonym an und ruft onData bei jeder Änderung mit {ideas, votes, closed, uid, pending} auf. */
 export function start(onData) {
-  const s = { ideas: [], votes: {}, closed: {}, polls: [], v2: false, uid: null, pending: false, loaded: 0 };
+  const s = { ideas: [], votes: {}, closed: {}, polls: [], answers: [], v2: false, v3: false, uid: null, pending: false, loaded: 0 };
   const emit = () => onData({ ...s, ready: s.loaded >= 3 });
   onAuthStateChanged(auth, user => {
     if (!user) { signInAnonymously(auth).catch(e => onData({ error: e })); return; }
@@ -54,6 +54,12 @@ export function start(onData) {
       if (!snap.empty || !snap.metadata.fromCache) s.v2 = true;
       emit();
     }, () => { s.polls = []; s.v2 = false; emit(); });
+    // Ebenso die nachträglich ergänzten Optionen (v3): ohne neue Regeln fehlt nur der Knopf „Option“.
+    onSnapshot(collection(db, 'answers'), snap => {
+      s.answers = snap.docs.map(d => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, ...x, createdAt: x.createdAt?.toMillis?.() ?? Date.now() }; });
+      if (!snap.empty || !snap.metadata.fromCache) s.v3 = true;
+      emit();
+    }, () => { s.answers = []; s.v3 = false; emit(); });
     onSnapshot(doc(db, 'state', 'meals'), d => {
       s.closed = d.exists() ? (d.data().closed ?? {}) : {};
       loaded('state'); emit();
@@ -74,7 +80,14 @@ export function addPoll({ q, options, by }) {
   w(setDoc(ref, { q, options, by, uid, createdAt: serverTimestamp() }));
   return ref.id;
 }
-/** Stichwahl zwischen zwei Antworten (Nummern); null nimmt sie zurück. */
+/** Option zu einer laufenden Umfrage ergänzen (darf jeder). */
+export function addAnswer({ poll, name, by }) {
+  const ref = doc(collection(db, 'answers'));
+  w(setDoc(ref, { poll, name, by, uid, createdAt: serverTimestamp() }));
+  return ref.id;
+}
+export const deleteAnswer = id => w(deleteDoc(doc(db, 'answers', id)));
+/** Stichwahl zwischen zwei Optionen (Nummer oder id); null nimmt sie zurück. */
 export const setFinal = (id, pair) => w(updateDoc(doc(db, 'polls', id), { final: pair ?? deleteField(), finalAt: pair ? serverTimestamp() : deleteField() }));
 export const deletePoll = id => w(deleteDoc(doc(db, 'polls', id)));
 export const putOnMeal = (id, mealId) => w(updateDoc(doc(db, 'ideas', id), { meals: arrayUnion(mealId) }));

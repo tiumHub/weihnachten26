@@ -22,7 +22,7 @@ const seed = [
 ];
 // Stimmen gelten Wahl-Einträgen: Aktivität = id, Gericht = "id@mahlzeit"
 const ents = () => entries(st.ideas);
-const st = { ideas: [], votes: {}, closed: {}, polls: [], v2: !new URLSearchParams(location.search).has('v1') };
+const st = { ideas: [], votes: {}, closed: {}, polls: [], answers: [], v2: !new URLSearchParams(location.search).has('v1'), v3: !/[?&]v[12]\b/.test(location.search) };
 const SCEN = ['empty', 'stress', 'veto', 'one', 'closed'];
 if (!SCEN.includes(mode)) {
   seed.forEach(([name, type, meals, by, u, cat], i) => st.ideas.push({ id: 'i' + i, name, type, meals, by, uid: u || 'other', createdAt: T0 + i * 1000, ...(cat ? { cat } : {}) }));
@@ -71,7 +71,7 @@ if (mode === 'closed') {
 }
 
 let cb;
-const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structuredClone(st.votes), closed: { ...st.closed }, polls: structuredClone(st.polls), v2: st.v2, uid, ready: true });
+const emit = () => cb && cb({ ideas: structuredClone(st.ideas), votes: structuredClone(st.votes), closed: { ...st.closed }, polls: structuredClone(st.polls), answers: structuredClone(st.answers), v2: st.v2, v3: st.v3, uid, ready: true });
 const later = () => queueMicrotask(emit);
 
 // ?slow=ms: Daten kommen verspätet (langsames Netz)
@@ -84,6 +84,8 @@ export function addIdea({ name, type, meals = [], by, cat }) {
 }
 export function setCat(id, cat) { const i = idea(id); if (i) i.cat = cat; later(); }
 export function addPoll({ q, options, by }) { const id = 'p' + Math.random().toString(36).slice(2, 8); st.polls.push({ id, q, options, by, uid, createdAt: Date.now() }); later(); return id; }
+export function addAnswer({ poll, name, by }) { const id = 'a' + Math.random().toString(36).slice(2, 8); st.answers.push({ id, poll, name, by, uid, createdAt: Date.now() }); later(); return id; }
+export function deleteAnswer(id) { st.answers = st.answers.filter(a => a.id !== id); later(); }
 export function setFinal(id, pair) { const p = st.polls.find(p => p.id === id); if (p) { if (pair) { p.final = pair; p.finalAt = Date.now(); } else { delete p.final; delete p.finalAt; } } later(); }
 export function deletePoll(id) { st.polls = st.polls.filter(p => p.id !== id); later(); }
 const idea = id => st.ideas.find(i => i.id === id);

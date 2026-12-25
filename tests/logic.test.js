@@ -275,10 +275,26 @@ test('Aktivitäten je Gruppe: eigener Favorit, unbekannte Gruppe fehlt nirgends'
 });
 
 test('Umfrage: fragt 24 Stunden, die Stichwahl beginnt neu', () => {
-  const h = 3600e3, p = { createdAt: 0 };
-  assert.ok(L.pollAsks(p, 23 * h)); assert.ok(!L.pollAsks(p, 24 * h));
+  const h = 3600e3, p = { id: 'x', q: '?', options: ['A', 'B'], createdAt: 0 }, asks = (q, t) => L.pollItems(q).map((i) => L.pollAsks(i, t));
+  assert.deepEqual(asks(p, 23 * h), [true, true]); assert.deepEqual(asks(p, 24 * h), [false, false]);
   const f = { ...p, final: [0, 1], finalAt: 23 * h };
-  assert.ok(L.pollAsks(f, 40 * h)); assert.ok(!L.pollAsks(f, 47 * h));
+  assert.deepEqual(asks(f, 40 * h), [true, true]); assert.deepEqual(asks(f, 47 * h), [false, false]);
+});
+
+test('Umfrage: ergänzte Optionen haben eigene Stimmen, fragen selbst 24 Stunden und können in die Stichwahl', () => {
+  const h = 3600e3, o = (id, name, at) => ({ id, name, by: 'mama', uid: 'u2', createdAt: at });
+  const p = { id: 'x', q: 'Film?', options: ['A', 'B'], by: 'papa', uid: 'u1', createdAt: 0, more: [o('zz', 'D', 21 * h), o('aa', 'C', 20 * h)] };
+  const items = L.pollItems(p);
+  assert.deepEqual(items.map((i) => i.id), ['x_0', 'x_1', 'x_aa', 'x_zz'], 'Reihenfolge nach Zeit');
+  assert.deepEqual(items.map((i) => L.pollAsks(i, 30 * h)), [false, false, true, true], 'nur die neuen fragen noch');
+  assert.deepEqual(items.map((i) => !!i.added), [false, false, true, true]);
+  const votes = { papa: { x_0: -1, x_1: 1, x_zz: 2 } };
+  assert.deepEqual(L.pollItems({ ...p, more: p.more.slice(0, 1) }).map((i) => i.id), ['x_0', 'x_1', 'x_zz'], 'Entfernen verschiebt keine Stimmen');
+  const top = L.rank(items, votes, P); assert.ok(L.canFinal(p, top));
+  const f = L.pollItems({ ...p, final: top.slice(0, 2).map((s) => s.idea.k), finalAt: 40 * h });
+  assert.deepEqual(f.map((i) => i.id), ['x_f1', 'x_fzz'], 'Reihenfolge wie in der ersten Runde'); assert.ok(L.pollAsks(f[0], 60 * h));
+  assert.ok(L.hasOption(p, ' c ')); assert.ok(!L.hasOption(p, 'E'));
+  assert.ok(L.canDelete(items[2], votes, 'u2', false, 'mama')); assert.ok(!L.canDelete(items[3], votes, 'u2', false, 'mama'), 'bewertet: bleibt');
 });
 
 test('Umfrage: Karten, Rangliste, Stichwahl mit neuen Stimmen, zurücknehmbar', () => {

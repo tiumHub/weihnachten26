@@ -13,7 +13,7 @@ const byName = (a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' });
 // ---------- Gericht und Wahl-Eintrag ----------
 // Ein Gericht existiert genau einmal. meals = bei welchen Mahlzeiten es zur Wahl steht; im Wunschzettel steht es immer.
 // Ein Wahl-Eintrag ist ein Paar (Gericht, Mahlzeit) mit eigenen Stimmen unter dem Schlüssel "gerichtId@mahlzeit".
-// Eine Aktivität ist ein einziger Wahl-Eintrag, Schlüssel = ihre id. Ebenso jede Antwort einer Spontanwahl (type 'poll').
+// Eine Aktivität ist ein einziger Wahl-Eintrag, Schlüssel = ihre id. Ebenso jede Option einer Spontanwahl (type 'poll').
 // Löschen trifft immer das Gericht (alle Einträge zugleich); "von der Wahl nehmen" nur einen Eintrag.
 const SEP = '@';
 export const keyOf = (id, meal) => (meal ? id + SEP + meal : id);
@@ -34,18 +34,28 @@ export function entryOf(key, byId) {
 const index = (ideas) => new Map(ideas.map((i) => [i.id, i]));
 
 // ---------- Umfrage (spontane Wahl) ----------
-// Eine Umfrage ist genau ein Dokument {q, options[], final?}. Ihre Antworten verhalten sich wie Aktivitäten (eigene Karte, eigene Stimmen).
-// Stichwahl: final = [Nummer, Nummer] der zwei Besten. Sie bekommen neue Schlüssel, also neue Karten; die Stimmen
+// Eine Umfrage ist ein Dokument {q, options[], final?}. Ihre Optionen verhalten sich wie Aktivitäten (eigene Karte, eigene Stimmen).
+// Später ergänzte Optionen sind je ein eigenes Dokument (more: [{id, name, by, uid, createdAt}]): gleichzeitiges Ergänzen
+// überschreibt nichts, und die Stimmen hängen an der id, nie an einer Position, die sich verschieben könnte.
+// Stichwahl: final = die zwei Besten (Nummer oder id). Sie bekommen neue Schlüssel, also neue Karten; die Stimmen
 // der ersten Runde bleiben liegen und zählen wieder, wenn die Stichwahl zurückgenommen wird.
-/** Antworten der laufenden Runde. */
-export const pollItems = (p) =>
-  (p.final ?? p.options.map((_, k) => k)).filter((k) => p.options[k] !== undefined).map((k) => ({
-    id: `${p.id}_${p.final ? 'f' : ''}${k}`, k, name: String(p.options[k]), type: 'poll', poll: p.id, q: String(p.q), final: !!p.final,
-    meals: [], by: p.by, uid: p.uid, createdAt: p.createdAt + k,
+/** Optionen der laufenden Runde. since = ab wann sie fragt; added = nachträglich ergänzt. */
+export function pollItems(p) {
+  const all = [
+    ...p.options.map((name, k) => ({ k, name, by: p.by, uid: p.uid, createdAt: p.createdAt + k, since: p.createdAt })),
+    ...[...(p.more ?? [])].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
+      .map((o) => ({ k: o.id, name: o.name, by: o.by, uid: o.uid, createdAt: o.createdAt, since: o.createdAt, added: true })),
+  ];
+  return (p.final ? all.filter((o) => p.final.includes(o.k)) : all).map((o) => ({
+    ...o, id: `${p.id}_${p.final ? 'f' : ''}${o.k}`, name: String(o.name), type: 'poll', poll: p.id, q: String(p.q), final: !!p.final,
+    meals: [], ...(p.final ? { since: p.finalAt ?? p.createdAt } : {}),
   }));
-/** Eine Umfrage fragt 24 Stunden lang (ab Start bzw. Stichwahl). Danach liegt sie bei niemandem mehr auf dem Stapel, das Ergebnis bleibt. */
-export const pollAsks = (p, now = Date.now()) => now - (p.final ? p.finalAt ?? p.createdAt : p.createdAt) < 24 * 3600e3;
-/** Stichwahl möglich: erste Runde mit mindestens drei Antworten, und es hat schon jemand bewertet. */
+}
+/** Jede Option fragt 24 Stunden lang (ab Start, Ergänzen bzw. Stichwahl). Danach liegt sie bei niemandem mehr auf dem Stapel, das Ergebnis bleibt. */
+export const pollAsks = (item, now = Date.now()) => now - item.since < 24 * 3600e3;
+/** Gibt es diese Option schon? (ohne Akzente, Groß/Klein) */
+export const hasOption = (p, name) => pollItems(p).some((i) => norm(i.name) === norm(name));
+/** Stichwahl möglich: erste Runde mit mindestens drei Optionen, und es hat schon jemand bewertet. */
 export const canFinal = (p, stats) => !p.final && stats.length > 2 && stats.some((s) => s.rated > 0);
 
 /** Kennzahlen eines Eintrags über alle Personen. */
