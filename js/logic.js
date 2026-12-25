@@ -97,10 +97,17 @@ export function myVetos(me, ideas, votes, byId = index(ideas)) {
   return Object.entries(votes?.[me] ?? {}).filter(([k, v]) => v === 'J' && entryOf(k, byId)).length;
 }
 
-/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). Quote: 1 + Wurzel, wächst also immer langsamer:
- *  1 bei 0 · 2 ab 7 · 3 ab 27 · 4 ab 60 · 5 ab 107 Wahl-Einträgen. */
+/** Veto-Quote nach Zahl der Wahl-Einträge: 1 am Anfang, jedes weitere kostet 5 Ideen mehr als das vorige
+ *  (15, dann 20, 25, 30 …): 2 ab 15 · 3 ab 35 · 4 ab 60 · 5 ab 90 · 6 ab 125. Ruhiger Anfang, später immer langsamer. */
+export function vetoQuote(x) {
+  let n = 1;
+  for (let cost = 15; x >= cost; cost += 5) { x -= cost; n++; }
+  return n;
+}
+
+/** Veto-Budget für alle: max(Quote, höchste Zahl gesetzter Vetos). */
 export function budget(ideas, votes) {
-  const quote = 1 + Math.floor(Math.sqrt(entries(ideas).length * 3 / 20));
+  const quote = vetoQuote(entries(ideas).length);
   const byId = index(ideas);
   const most = Object.keys(votes ?? {}).reduce((m, p) => Math.max(m, myVetos(p, ideas, votes, byId)), 0);
   return Math.max(quote, most);
