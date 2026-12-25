@@ -67,7 +67,6 @@ const canDel = i => (i.type !== 'poll' || (i.added && !i.final)) && L.canDelete(
 const owns = p => isAdm() || (p.uid === S.data.uid && p.by === S.me);
 // Optionen ergänzen darf jeder, solange keine Stichwahl läuft.
 const canAddOpt = p => !!p && S.data.v3 && !p.final && !isAdm();
-const optDoor = p => (canAddOpt(p) ? `<button class="link" data-a="addOpt" data-v="${p.id}">${icon('plus', 16)}${t('opt')}</button>` : '');
 // Verweis auf den Reiter Stimmen mitten im Satz (auf der Seite Stimmen selbst nur das Wort)
 const votesLink = here => (here ? `<b>${t('votes')}</b>` : `<button class="link inl" data-a="tabgo" data-v="votes">${t('votes')}</button>`);
 const names = ids => ids.map(p => esc(personName(p))).join(' &amp; ');
@@ -214,12 +213,6 @@ function handHTML(id, f) {
   return Array.from({ length: f }, (_, k) => `<button class="jk" data-a="veto" data-v="${id}" style="--k:${k - (f - 1) / 2};--f:${fl};--n:${f}" aria-label="${t('vJ')}">${jokerSVG(56)}</button>`).join('');
 }
 
-// Alle Optionen der Umfrage unter der Skala: welche gerade dran ist, was ich den anderen schon gegeben habe, und die Tür zum Ergänzen.
-function optsHTML(p, id) {
-  const my = mine();
-  return `<div class="opts">${L.pollItems(p).map(i => `<span class="oc${i.id === id ? ' on' : ''}${S.flash === i.id ? ' fresh' : ''}">${my[i.id] === undefined ? '' : symbolSVG(Number(my[i.id]), 18)}<span>${esc(i.name)}</span></span>`).join('')}${optDoor(p)}</div>`;
-}
-
 // Der Stapel liegt auf der unscharfen Übersicht, die Joker mit Abstand darunter.
 // Die Karte liest sich als Satz: (Zeit) · was feststeht · der Vorschlag.
 function renderStage(cs) {
@@ -234,7 +227,7 @@ function renderStage(cs) {
   const its = poll ? L.pollItems(poll) : [];
   const forText = poll ? `${t(c.final ? 'final' : 'poll')} · ${t('optOf', { k: its.findIndex(i => i.id === c.id) + 1, n: its.length })}` : c.type === 'act' ? `${t('actRange')} · ${t(c.cat)}` : c.meals.map(id => mealLabel(meal(id))).join(' / ');
   const hint = m?.hint ? `<div class="hint">${esc(tx(m.hint))}</div>` : '';
-  const lead = c.type === 'poll' ? c.q : m?.lead ? tx(m.lead) : m?.brunch ? t('brunchLead') : '';
+  const lead = m?.lead ? tx(m.lead) : m?.brunch ? t('brunchLead') : '';
   const n = cs.length;
   const before = handSnap(st);
   const prevCount = st.querySelector('.count')?.textContent;
@@ -243,13 +236,12 @@ function renderStage(cs) {
     : S.ask === 'none' ? `<div class="note"><p>${t('noJoker').replace('{s}', votesLink())}</p></div>` : '';
   put(st, `<div class="stack">
       ${n > 2 ? '<div class="layer l2"></div>' : ''}${n > 1 ? '<div class="layer l1"></div>' : ''}
-      <article class="vcard${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
-        <div class="for">${esc(forText)}</div>${hint}
+      <article class="vcard${poll ? ' poll' : ''}${fresh && S.covered ? ' in' : ''}" data-id="${c.id}">
+        ${poll ? `<div class="phead"><div class="for">${icon('poll', 16)}${esc(forText)}</div><div class="q">${esc(c.q)}</div></div>` : `<div class="for">${esc(forText)}</div>${hint}`}
         ${canDel(c) ? `<button class="x del" data-a="${poll ? 'delOpt' : 'del'}" data-v="${poll ? c.k : c.dish}" aria-label="${t('del')}">${icon('trash', 19)}</button>` : ''}
         ${lead ? `<div class="lead">${esc(lead)}</div>` : ''}
         <h2 class="name${nameClass(c.name)}${lead ? ' after' : ''}">${esc(c.name)}</h2>
         <div class="scale">${[-1, 0, 1, 2].map(v => `<button class="rb" data-a="rate" data-v="${v}" data-id="${c.id}">${sym(v, 44)}<small>${t('v' + v)}</small></button>`).join('')}</div>
-        ${poll ? optsHTML(poll, c.id) : ''}
       </article>
       ${n > 1 ? `<span class="count" aria-label="${n}">${n}</span>` : ''}
     </div>
@@ -428,7 +420,7 @@ function zoomBody(key, z) {
     const p = z.poll, list = L.rank(L.pollItems(p), V(), PERSON_IDS);
     return `<p class="zsub">${t('pollBy', names([p.by]))}${p.final ? ` · ${t('final')}` : ''}</p>
       <ol class="rank">${list.map((s, k) => rankItem(s, null, false, k === 0 && s.rated > 0)).join('')}</ol>
-      ${canAddOpt(p) ? `<div class="addopt">${optDoor(p)}</div>` : ''}
+      ${canAddOpt(p) ? `<div class="addopt"><button class="link" data-a="addOpt" data-v="${p.id}">${icon('plus', 16)}${t('opt')}</button></div>` : ''}
       ${owns(p) ? `<div class="pacts">${L.canFinal(p, list) ? `<button class="pill ghost" data-a="final" data-v="${p.id}">${t('finalGo')}</button>` : ''}
         <button class="link quiet" data-a="delPoll" data-v="${p.id}">${icon('trash', 16)}${t('pollDel')}</button></div>` : ''}`;
   }
